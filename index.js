@@ -24,6 +24,7 @@
  * navigation, scraping).
  */
 import { createRequire } from 'node:module'
+import net from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -242,6 +243,64 @@ function loadChromium() {
   return loadPlaywright().chromium
 }
 
+// ---------------------------------------------------------------------------
+// SSRF guard for user-controlled fetch URLs.
+// ---------------------------------------------------------------------------
+
+function blockHost(hostname) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return true
+  if (net.isIP(host) === 4) {
+    const [a, b, c] = host.split('.').map(Number)
+    return a === 0 || a === 10 || a === 127 || a === 169 && b === 254
+      || a === 172 && b >= 16 && b <= 31
+      || a === 192 && b === 168
+      || a === 100 && b >= 64 && b <= 127
+      || a === 198 && (b === 18 || b === 19)
+      || a >= 224 || (a === 192 && b === 0 && c === 0)
+      || (a === 192 && b === 0 && c === 2)
+      || (a === 198 && b === 51 && c === 100)
+      || (a === 203 && b === 0 && c === 113)
+  }
+  if (net.isIP(host) === 6) {
+    return host === '::1' || host === '::' || /^f[cd]/i.test(host)
+      || /^fe[89ab]/i.test(host) || /^ff/i.test(host)
+      || /^::ffff:/i.test(host)
+  }
+  return false
+}
+
+function validateFetchUrl(url) {
+  let parsed
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw makeError('WEB_INVALID_URL: invalid URL', 'WEB_INVALID_URL')
+  }
+  if (!/^https?:$/i.test(parsed.protocol)) {
+    throw makeError('WEB_INVALID_URL: only http(s) URLs are supported', 'WEB_INVALID_URL')
+  }
+  if (blockHost(parsed.hostname)) {
+    throw makeError('WEB_INVALID_URL: private or local addresses are not allowed', 'WEB_INVALID_URL')
+  }
+  return parsed.toString()
+}
+
+async function fetchRedirectSafe(url, init) {
+  let current = validateFetchUrl(url)
+  for (let redirects = 0; redirects <= 5; redirects++) {
+    const response = await fetch(current, { ...init, redirect: 'manual' })
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location')
+      if (!location) throw makeError('WEB_FETCH_FAILED: redirect without location', 'WEB_FETCH_FAILED')
+      current = validateFetchUrl(new URL(location, current).toString())
+      continue
+    }
+    return response
+  }
+  throw makeError('WEB_FETCH_FAILED: too many redirects', 'WEB_FETCH_FAILED')
+}
+
 /** Whether the query contains Chinese characters. */
 function isChineseQuery(query) {
   return /\p{Script=Han}/u.test(query)
@@ -293,8 +352,8 @@ let lightpandaCooldownMs = 10 * 60 * 1000
 /** 连续失败计数与降级截止时间 */
 let lightpandaFailCount = 0
 let lightpandaBlockedUntil = 0
-/** 防止 challenge 兜底触发递归重试 */
-let lightpandaForcedChromiumOnce = false
+/** Timestamp until which a challenge-triggered Chromium retry is suppressed. */
+let lightpandaChromiumFallbackUntil = 0
 /** 由插件拉起的 lightpanda 子进程 */
 let lightpandaProc = null
 // True between fiber disposal and the next apply(): a disposed plugin must not
@@ -368,6 +427,7 @@ function startLightpandaServe() {
 /** 通过 CDP 拿到 lightpanda 的 browser 句柄（复用常驻实例，不 launch） */
 async function getLightpandaBrowser(chromium) {
   if (disposed) throw makeError('WEB_PROVIDER_ERROR: plugin disposed')
+  chromium = chromium ?? loadChromium()
   if (sharedBrowser?.isConnected()) return sharedBrowser
   if (sharedLaunch) return sharedLaunch
 
@@ -434,6 +494,7 @@ function isLightpandaActive() {
  * 默认 Lightpanda；处于降级窗口或连接失败时回落到 Chromium（平时不启动）。
  */
 async function getEngineBrowser(chromium) {
+  chromium = chromium ?? loadChromium()
   if (browserEngine === 'chromium') return getChromiumBrowser(chromium)
   if (lightpandaCoolingDown()) return getChromiumBrowser(chromium)
   try {
@@ -449,6 +510,7 @@ async function getEngineBrowser(chromium) {
 
 /** The shared headless Chromium, launched on first use and reused afterwards. */
 function getChromiumBrowser(chromium) {
+  chromium = chromium ?? loadChromium()
   if (disposed) throw makeError('WEB_PROVIDER_ERROR: plugin disposed')
   if (sharedBrowser?.isConnected()) return sharedBrowser
   if (!sharedLaunch) {
@@ -1057,6 +1119,7 @@ function parseBaiduHtml(html) {
 
 /** Run one query against one engine in a fresh incognito context. */
 async function attemptSearch(chromium, engine, chinese, query, maxResults, deadline, signal) {
+  chromium = chromium ?? loadChromium()
   engineProbing.add(engine)
   try {
     return await attemptSearchInner(chromium, engine, chinese, query, maxResults, deadline, signal)
@@ -2337,7 +2400,8 @@ async function fetchArticleConditional(url, timeoutMs, signal) {
   if (signal?.aborted) onAbort()
   signal?.addEventListener('abort', onAbort, { once: true })
   try {
-    const response = await fetch(url, { headers, redirect: 'follow', signal: controller.signal })
+    validateFetchUrl(url)
+    const response = await fetchRedirectSafe(url, { headers, signal: controller.signal })
 
     // Not modified: the stored article is still current.
     if (response.status === 304 && cached !== undefined) {
@@ -2539,7 +2603,7 @@ async function fetchHttpArticle(url, timeoutMs, signal) {
 
 /** Fetch one URL with the shared browser and return its main content. */
 async function runFetch(url, timeoutMs, callerSignal) {
-  const chromium = loadChromium()
+  validateFetchUrl(url)
   if (callerSignal?.aborted) throw cancelledError()
 
   // Plain HTTP is tried first and costs no browser process. It is accepted when it yields a
@@ -2599,7 +2663,7 @@ async function runFetch(url, timeoutMs, callerSignal) {
     const onCallerAbort = () => controller.abort(cancelledError())
     if (callerSignal) callerSignal.addEventListener('abort', onCallerAbort, { once: true })
     try {
-      const browser = await withAbort(getEngineBrowser(chromium), signal, reasonOf(signal))
+      const browser = await withAbort(getEngineBrowser(undefined), signal, reasonOf(signal))
       const context = await withAbort(browser.newContext({
         ...(isLightpandaActive() ? {} : { locale: 'zh-CN' }),
         viewport: { width: 1920, height: 1080 },
@@ -2614,6 +2678,7 @@ async function runFetch(url, timeoutMs, callerSignal) {
           page.goto(url, { waitUntil: 'domcontentloaded', timeout: Math.max(3000, browserBudget - 3000) }),
           signal, reasonOf(signal),
         )
+        validateFetchUrl(page.url())
         if (!response) throw makeError(`WEB_FETCH_FAILED: no response from ${url}`, 'WEB_FETCH_FAILED')
         const status = response.status()
         // Let client-rendered prose settle without waiting for every ad request.
@@ -2665,11 +2730,11 @@ async function runFetch(url, timeoutMs, callerSignal) {
     if (
       error?.code === 'WEB_FETCH_BLOCKED'
       && browserEngine !== 'chromium'
-      && !lightpandaForcedChromiumOnce
+      && Date.now() >= lightpandaChromiumFallbackUntil
     ) {
-      lightpandaForcedChromiumOnce = true
+      lightpandaChromiumFallbackUntil = Date.now() + lightpandaCooldownMs
       try {
-        const browser = await withAbort(getChromiumBrowser(chromium), callerSignal, reasonOf(callerSignal))
+        const browser = await withAbort(getChromiumBrowser(loadChromium()), callerSignal, reasonOf(callerSignal))
         const context = await withAbort(browser.newContext({
           locale: 'zh-CN',
           viewport: { width: 1920, height: 1080 },
@@ -2682,6 +2747,7 @@ async function runFetch(url, timeoutMs, callerSignal) {
             page.goto(url, { waitUntil: 'domcontentloaded', timeout: Math.max(3000, timeoutMs - 3000) }),
             callerSignal, reasonOf(callerSignal),
           )
+          validateFetchUrl(page.url())
           await withAbort(page.waitForTimeout(1500), callerSignal, reasonOf(callerSignal)).catch(() => {})
           const article = await withAbort(page.evaluate(extractArticle), callerSignal, reasonOf(callerSignal))
           if (article.text.trim()) {
@@ -2695,7 +2761,6 @@ async function runFetch(url, timeoutMs, callerSignal) {
           }
         } finally {
           await context.close().catch(() => {})
-          lightpandaForcedChromiumOnce = false
         }
       } catch {
         // 兜底也失败：抛原始错误，保持错误语义不变
@@ -2717,10 +2782,6 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
   // 而单一「<地名>天气」实测稳定命中天气页。规范化后不再参与按词拆分。
   const normalizedWeather = normalizeWeatherQuery(rawQuery)
   const query = normalizedWeather ?? rawQuery
-  const chromium = loadChromium()
-  if (!chromium || typeof chromium.launch !== 'function') {
-    throw makeError('WEB_PROVIDER_ERROR: playwright does not export chromium.launch()')
-  }
   if (callerSignal?.aborted) throw cancelledError()
 
   const chinese = isChineseQuery(query)
@@ -2778,7 +2839,7 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
       // all six arrive at once, so the queue is empty at entry while every slot is taken.
       const loadShed = waitQueue.length > 0 || activeCount > 1
       const rebuilt = terms.length >= 2 && !loadShed && startingEngine === 'bing'
-        ? await runTermSearch(chromium, chinese, terms, maxResults, deadline, signal)
+        ? await runTermSearch(undefined, chinese, terms, maxResults, deadline, signal)
         : undefined
       let result = rebuilt?.result
       let usedEngine = rebuilt?.engine
@@ -2790,7 +2851,7 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
           ? (other !== undefined && !onCooldown(other) && !onProbe(other) ? other : primary)
           : primary
         try {
-          result = await attemptSearchAny(chromium, runPrimary, chinese, query, maxResults, deadline, signal)
+          result = await attemptSearchAny(undefined, runPrimary, chinese, query, maxResults, deadline, signal)
           usedEngine = runPrimary
           primaryError = undefined
         } catch (error) {
@@ -2806,7 +2867,7 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
       if (fallbackEngine !== undefined && (!result || result.sources.length === 0)
         && (blockedPrimary || deadline - Date.now() >= MIN_FALLBACK_REMAINING_MS)) {
         try {
-          result = await attemptSearchAny(chromium, fallbackEngine, chinese, query, maxResults, deadline, signal)
+          result = await attemptSearchAny(undefined, fallbackEngine, chinese, query, maxResults, deadline, signal)
           usedEngine = fallbackEngine
         } catch (error) {
           if (signal.aborted) throw reasonOf(signal)
@@ -2841,7 +2902,7 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
           const drifted = result.sources.slice(0, 10).filter(source => titleIsTimeWord(source, strippedTerms)).length
           if (before < onTopicFloor || drifted >= TIME_DRIFT_MIN_TITLES) {
             try {
-              const retry = await attemptSearchAny(chromium, usedEngine ?? primary, chinese, rewritten, maxResults, deadline, signal)
+              const retry = await attemptSearchAny(undefined, usedEngine ?? primary, chinese, rewritten, maxResults, deadline, signal)
               if (retry.sources.length > 0) {
                 const after = onTopicCount(retry.sources, topicTerms)
                 const diversityBefore = distinctHostCount(result.sources)
@@ -2868,7 +2929,7 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
           || (/^\s*\d/.test(query) && relevanceScore(result.sources, splitQueryTerms(query)) === 0)
         const retryTerms = rebuildable ? splitQueryTerms(query) : []
         if (degraded && retryTerms.length >= 1) {
-          const retry = await runTermSearch(chromium, chinese, retryTerms, maxResults, deadline, signal)
+          const retry = await runTermSearch(undefined, chinese, retryTerms, maxResults, deadline, signal)
           if (retry.result !== undefined && retry.result.sources.length > 0) {
             result = retry.result
             usedEngine = retry.engine
@@ -2893,7 +2954,7 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
         && chinese && other !== undefined && !onCooldown(other)
         && deadline - Date.now() >= MIN_FALLBACK_REMAINING_MS) {
         try {
-          const extra = await attemptSearchAny(chromium, other, chinese, query, 20, deadline, signal)
+          const extra = await attemptSearchAny(undefined, other, chinese, query, 20, deadline, signal)
           const before = result.sources.length
           const merged = mergeRanked(result.sources, extra.sources, query, maxResults)
           // Apply even when the count does not grow: the merge also reorders, and a
@@ -3059,7 +3120,7 @@ export function apply(ctx, config = {}) {
     id: PROVIDER_ID,
     title: 'Lightpanda local search (Bing / 360)',
     description: {
-      en: 'Searches with a shared locally installed headless Chromium (Playwright): 360 Search for Chinese queries with Bing fallback, Bing otherwise. Concurrency-limited, crash-recovering, idle-closing. No DeepSeek search API or search credit required.',
+      en: 'Searches with a shared local Lightpanda engine (falling back to Playwright Chromium when unavailable): 360 Search for Chinese queries with Bing fallback, Bing otherwise. Concurrency-limited, crash-recovering, idle-closing. No DeepSeek search API or search credit required.',
       zh: '默认使用本地 Lightpanda（Zig 编写，快且省内存）并通过 CDP 复用常驻实例搜索；连续失败时自动降级到 Playwright 自带的 Chromium。中文查询走 360 搜索并可在其失效时改用 Bing，其他查询走 Bing。并发受限排队、空闲自动关闭。无需 DeepSeek 搜索 API 或搜索额度。',
     },
     available() {
@@ -3072,8 +3133,12 @@ export function apply(ctx, config = {}) {
         }
         // Ask Playwright where its own browser is, so an upgrade that renames the cache
         // directory does not silently disable the provider.
-        const { executablePath } = loadPlaywright()
-        return existsSync(executablePath)
+        try {
+          const { executablePath } = loadPlaywright()
+          return existsSync(executablePath)
+        } catch {
+          return false
+        }
       } catch {
         return false
       }
@@ -3092,13 +3157,17 @@ export function apply(ctx, config = {}) {
     id: FETCH_PROVIDER_ID,
     title: 'Lightpanda article text',
     description: {
-      en: 'Fetches a page with the local headless Chromium and returns its main article text, with navigation, promos and link lists removed.',
-      zh: '用本地无头 Chromium 打开网页，只返回正文内容，去掉导航、推广和链接列表。',
+      en: 'Fetches a page with the local Lightpanda engine (falling back to headless Chromium) and returns its main article text, with navigation, promos and link lists removed.',
+      zh: '优先用本地 Lightpanda 引擎（失败时回落到无头 Chromium）打开网页，只返回正文内容，去掉导航、推广和链接列表。',
     },
     available: provider.available,
     fetch(request, signal) {
       const url = typeof request?.url === 'string' ? request.url.trim() : ''
-      if (!/^https?:\/\//i.test(url)) throw makeError('WEB_INVALID_URL: only http(s) URLs are supported', 'WEB_INVALID_URL')
+      try {
+        validateFetchUrl(url)
+      } catch (error) {
+        throw makeError(`WEB_INVALID_URL: ${error.message.replace(/^WEB_INVALID_URL: /, '')}`, 'WEB_INVALID_URL')
+      }
       return runFetch(url, fetchTimeoutMs, signal)
     },
   }
