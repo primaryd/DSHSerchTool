@@ -306,6 +306,11 @@ function isChineseQuery(query) {
   return /\p{Script=Han}/u.test(query)
 }
 
+/** Chinese query with no Latin/digit anchor word (those go out whole). */
+function isPureChineseQuery(query) {
+  return !/[A-Za-z0-9]/.test(query)
+}
+
 /** Reject `promise` promptly when `signal` aborts, without relying on Playwright's own signal support. */
 function withAbort(promise, signal, reason) {
   return Promise.race([
@@ -2823,7 +2828,7 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
       // correctly, so 「Playwright headless browser」 searched term by term would triple the
       // latency for a worse list; a mixed query keeps its Latin part intact for the same
       // reason and goes out whole.
-      const rebuildable = chinese && normalizedWeather === undefined
+      const rebuildable = chinese && normalizedWeather === undefined && isPureChineseQuery(query)
       const terms = rebuildable ? splitQueryTerms(query) : []
       // 360 segments Chinese correctly, so a combined query is both faster and complete
       // there; only Bing needs the per-term rebuild. Skipping the combined request when
