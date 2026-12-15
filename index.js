@@ -242,6 +242,18 @@ function loadChromium() {
   return loadPlaywright().chromium
 }
 
+/**
+ * Playwright is optional now: Lightpanda and plain HTTP do not need it. Resolve it lazily
+ * and return null instead of throwing, so a missing Playwright does not disable the provider.
+ */
+function loadChromiumOrNull() {
+  try {
+    return loadChromium()
+  } catch {
+    return null
+  }
+}
+
 /** Whether the query contains Chinese characters. */
 function isChineseQuery(query) {
   return /\p{Script=Han}/u.test(query)
@@ -294,7 +306,7 @@ let lightpandaCooldownMs = 10 * 60 * 1000
 let lightpandaFailCount = 0
 let lightpandaBlockedUntil = 0
 /** 防止 challenge 兜底触发递归重试 */
-let lightpandaForcedChromiumOnce = false
+let lightpandaForcedChromiumUntil = 0
 /** 由插件拉起的 lightpanda 子进程 */
 let lightpandaProc = null
 // True between fiber disposal and the next apply(): a disposed plugin must not
@@ -368,6 +380,7 @@ function startLightpandaServe() {
 /** 通过 CDP 拿到 lightpanda 的 browser 句柄（复用常驻实例，不 launch） */
 async function getLightpandaBrowser(chromium) {
   if (disposed) throw makeError('WEB_PROVIDER_ERROR: plugin disposed')
+  if (!chromium) throw makeError('WEB_PROVIDER_ERROR: playwright is not installed; cannot connect to lightpanda CDP')
   if (sharedBrowser?.isConnected()) return sharedBrowser
   if (sharedLaunch) return sharedLaunch
 
@@ -450,6 +463,7 @@ async function getEngineBrowser(chromium) {
 /** The shared headless Chromium, launched on first use and reused afterwards. */
 function getChromiumBrowser(chromium) {
   if (disposed) throw makeError('WEB_PROVIDER_ERROR: plugin disposed')
+  if (!chromium) throw makeError('WEB_PROVIDER_ERROR: playwright is not installed; chromium fallback unavailable')
   if (sharedBrowser?.isConnected()) return sharedBrowser
   if (!sharedLaunch) {
     sharedLaunch = chromium.launch({
@@ -2308,6 +2322,57 @@ const ARTICLE_CACHE_TTL_MS = 24 * 60 * 60_000
  */
 const articleCache = new Map()
 
+
+/**
+ * Block fetches to loopback, private, link-local and other non-public addresses.
+ * The fetch provider takes arbitrary URLs from a model, so without this a prompt could
+ * make the host read its own local services (SSRF). Redirects are checked by the caller
+ * on `response.url` after `fetch` follows them.
+ */
+function isPrivateHost(hostname) {
+  const host = String(hostname ?? '').toLowerCase().replace(/^\[|\]$/g, '')
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return true
+  // IPv4 literal (URL normalises decimal/octal/hex forms into a dotted quad).
+  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+  if (v4) {
+    const a = Number(v4[1]); const b = Number(v4[2]); const c = Number(v4[3])
+    if (a === 0 || a === 10 || a === 127) return true
+    if (a === 169 && b === 254) return true
+    if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 192 && b === 168) return true
+    if (a === 100 && b >= 64 && b <= 127) return true
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true
+    if (a === 198 && (b === 18 || b === 19)) return true
+    if (a >= 224) return true
+    return false
+  }
+  // IPv6 literal forms: loopback, unspecified, unique-local, link-local, IPv4-mapped.
+  if (host.includes(':')) {
+    if (host === '::1' || host === '::') return true
+    if (/^f[cd][0-9a-f]{0,2}:/.test(host)) return true
+    if (/^fe[89ab][0-9a-f]?:/.test(host)) return true
+    const mapped = host.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/)
+    if (mapped) return isPrivateHost(mapped[1])
+    // URL normalises [::ffff:127.0.0.1] to the hex form ::ffff:7f00:1.
+    const hexMapped = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
+    if (hexMapped) {
+      const hi = parseInt(hexMapped[1], 16); const lo = parseInt(hexMapped[2], 16)
+      return isPrivateHost(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`)
+    }
+    return false
+  }
+  return false
+}
+
+/** Reject a URL whose host is private; throws WEB_INVALID_URL. */
+function assertPublicUrl(rawUrl) {
+  let parsed
+  try { parsed = new URL(rawUrl) } catch { throw makeError(`WEB_INVALID_URL: invalid URL ${rawUrl}`, 'WEB_INVALID_URL') }
+  if (!/^https?:$/.test(parsed.protocol)) throw makeError('WEB_INVALID_URL: only http(s) URLs are supported', 'WEB_INVALID_URL')
+  if (isPrivateHost(parsed.hostname)) throw makeError(`WEB_INVALID_URL: refusing to fetch a private/local address (${parsed.hostname})`, 'WEB_INVALID_URL')
+  return parsed
+}
+
 /**
  * Fetch an article with a conditional request when a validator is known.
  *
@@ -2338,6 +2403,8 @@ async function fetchArticleConditional(url, timeoutMs, signal) {
   signal?.addEventListener('abort', onAbort, { once: true })
   try {
     const response = await fetch(url, { headers, redirect: 'follow', signal: controller.signal })
+    // A public URL may redirect into the local network; re-check where we actually landed.
+    if (response.url && response.url !== url) assertPublicUrl(response.url)
 
     // Not modified: the stored article is still current.
     if (response.status === 304 && cached !== undefined) {
@@ -2539,7 +2606,8 @@ async function fetchHttpArticle(url, timeoutMs, signal) {
 
 /** Fetch one URL with the shared browser and return its main content. */
 async function runFetch(url, timeoutMs, callerSignal) {
-  const chromium = loadChromium()
+  assertPublicUrl(url)
+  const chromium = loadChromiumOrNull()
   if (callerSignal?.aborted) throw cancelledError()
 
   // Plain HTTP is tried first and costs no browser process. It is accepted when it yields a
@@ -2615,6 +2683,8 @@ async function runFetch(url, timeoutMs, callerSignal) {
           signal, reasonOf(signal),
         )
         if (!response) throw makeError(`WEB_FETCH_FAILED: no response from ${url}`, 'WEB_FETCH_FAILED')
+        // Same redirect rule as the HTTP leg: a public URL must not land us on a local one.
+        if (response.url && response.url !== url) assertPublicUrl(response.url)
         const status = response.status()
         // Let client-rendered prose settle without waiting for every ad request.
         await withAbort(page.waitForTimeout(1200), signal, reasonOf(signal)).catch(() => {})
@@ -2665,9 +2735,9 @@ async function runFetch(url, timeoutMs, callerSignal) {
     if (
       error?.code === 'WEB_FETCH_BLOCKED'
       && browserEngine !== 'chromium'
-      && !lightpandaForcedChromiumOnce
+      && Date.now() >= lightpandaForcedChromiumUntil
     ) {
-      lightpandaForcedChromiumOnce = true
+      lightpandaForcedChromiumUntil = Date.now() + 60_000
       try {
         const browser = await withAbort(getChromiumBrowser(chromium), callerSignal, reasonOf(callerSignal))
         const context = await withAbort(browser.newContext({
@@ -2695,7 +2765,6 @@ async function runFetch(url, timeoutMs, callerSignal) {
           }
         } finally {
           await context.close().catch(() => {})
-          lightpandaForcedChromiumOnce = false
         }
       } catch {
         // 兜底也失败：抛原始错误，保持错误语义不变
@@ -2717,10 +2786,7 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
   // 而单一「<地名>天气」实测稳定命中天气页。规范化后不再参与按词拆分。
   const normalizedWeather = normalizeWeatherQuery(rawQuery)
   const query = normalizedWeather ?? rawQuery
-  const chromium = loadChromium()
-  if (!chromium || typeof chromium.launch !== 'function') {
-    throw makeError('WEB_PROVIDER_ERROR: playwright does not export chromium.launch()')
-  }
+  const chromium = loadChromiumOrNull()
   if (callerSignal?.aborted) throw cancelledError()
 
   const chinese = isChineseQuery(query)
@@ -3092,13 +3158,13 @@ export function apply(ctx, config = {}) {
     id: FETCH_PROVIDER_ID,
     title: 'Lightpanda article text',
     description: {
-      en: 'Fetches a page with the local headless Chromium and returns its main article text, with navigation, promos and link lists removed.',
-      zh: '用本地无头 Chromium 打开网页，只返回正文内容，去掉导航、推广和链接列表。',
+      en: 'Fetches a page (plain HTTP first, then Lightpanda; Chromium only if Playwright is installed) and returns its main article text, with navigation, promos and link lists removed.',
+      zh: '先走普通 HTTP，必要时用本地 Lightpanda（装了 Playwright 才回落到 Chromium）打开网页，只返回正文内容，去掉导航、推广和链接列表。',
     },
     available: provider.available,
     fetch(request, signal) {
       const url = typeof request?.url === 'string' ? request.url.trim() : ''
-      if (!/^https?:\/\//i.test(url)) throw makeError('WEB_INVALID_URL: only http(s) URLs are supported', 'WEB_INVALID_URL')
+      assertPublicUrl(url)
       return runFetch(url, fetchTimeoutMs, signal)
     },
   }
