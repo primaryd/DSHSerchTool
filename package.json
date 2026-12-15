@@ -1,0 +1,25 @@
+{
+  "name": "@local/dsh-web-search-lightpanda",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone Lightpanda web search provider and optional search tool for DSH, additive and safe to disable.",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/en.json",
+    "locale/zh.json",
+    "README.md",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

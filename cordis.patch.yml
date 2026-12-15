@@ -1,0 +1,14 @@
+- insert:
+    - id: web-search-lightpanda
+      name: '@local/dsh-web-search-lightpanda'
+      config:
+        # 默认引擎：lightpanda（快、省内存）；连续失败自动降级到 chromium
+        browserEngine: lightpanda
+        # 常驻 lightpanda serve 的 CDP 端点（按需修改）
+        lightpandaCdpUrl: http://127.0.0.1:9222
+        lightpandaBin: /usr/local/bin/lightpanda
+        # 端点未监听时由插件自动拉起 serve
+        lightpandaAutoStart: true
+        # 连续失败 3 次 → 降级到 Chromium，10 分钟后重试 Lightpanda
+        lightpandaFailThreshold: 3
+        lightpandaCooldownMs: 600000

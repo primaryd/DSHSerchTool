@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Lightpanda 本地联网搜索",
+    "description": "注册独立的本地联网搜索提供方（默认 Lightpanda，失败时回落 Chromium）并附加 lightpanda_search 工具。它不会修改 DSH 官方联网搜索设置；只有你在「网页搜索与获取设置」中手动选择 lightpanda-search / lightpanda-article 时才会被使用，关闭插件后其提供方与工具即消失，不影响 DSH 原有功能。"
+  }
+}
