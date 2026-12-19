@@ -69,15 +69,16 @@ WEB_SEARCH_CACHE_DB=/tmp/r2b-eval-$$.db timeout 240 node --test test/*.test.mjs
 | typescript-async | 0.9031 | 0.9031 | 0.667 | 0.667 | 1.000 | 1.000 |
 | sql-join | 0.9299 | 0.9299 | 1.000 | 1.000 | 0.800 | 0.800 |
 | weather-gate | 1.0000 | 1.0000 | 0.667 | 0.667 | 0.600 | 0.600 |
-| react-hooks | 0.9299 | 1.0000 | 1.000 | 1.000 | 0.800 | 0.800 |
+| react-hooks | 0.9299 | 0.9299 | 1.000 | 1.000 | 0.800 | 0.800 |
 
 ### 结论
 
 - **净收益转正**：NDCG@5 +0.0083、P@3 +0.0209、low-value top3 −1、去重不变。
-- **有改善**：`site-zhihu`（0.7181→0.9397，P@3 0.667→1.000）、`react-hooks`（0.9299→1.0000）。
+- **有改善**：`site-zhihu`（0.7181→0.9397，P@3 0.667→1.000）。
 - **有回退**：`today-news` 1.0000→0.9225、`ml-tutorial` 0.9806→0.9704；`tree-algo` 与基线持平（0.7204）。
 - **多样性**：unique hosts 3.81→3.75；snippet 覆盖 0.7875→0.7750，轻微下降。
 - 说明 1：`scripts/eval-ranking-r2.mjs` 的 `id` 字段最初恒为空，已修复为真实 id（仅修复报告字段，不改变排名算法）。
+- 说明 1b（R3 复测修正）：本表 `react-hooks` 行原记为 0.9299→1.0000，2026-12-19 对 `41d6562` 重新运行 `node scripts/eval-ranking-r2.mjs` 实测为 **0.9299→0.9299**；已按实测修正该行与「有改善」条目，汇总指标（0.9205 / 0.8542 / 0 / 3.75 / 3 / 0.7750）不变。
 - 说明 2：修复过程中发现 `weather-gate` 回归的根因是 fixture 本身：`wx-fc` / `tq-fc` 分属两个不同引擎却放在同一 registrable domain（`example.com`）下，同站近重复标题折叠按设计合并了其中一条（`wx-fc` 的「北京天气预报」与 `tq-fc` 的「北京天气预报 - 示例天气」被 90% 相似度+同站规则判重），导致候选集只剩 1 条该站结果。已将 `tq-fc` 改为独立域名 `tianqi.example.com`，并同时修正 `mergeRanked`：**跨引擎 RRF 融合在去重前进行**（两路列表各自保留，共识结果获得双倍 RRF 贡献），同站标题折叠只作用于已融合排序后的结果，不再吞掉跨引擎共识。修复后 `weather-gate` 回到 1.0000，`tree-algo` 回到基线水平；`node-sqlite` / `typescript-async` / `glm5-model` 的此前增益（union 去重造成）保留在实验分支中但未采用，因为它们在 `today-news` / `tree-algo` 上代价更大：最终采用的 fuse-both 方案 NDCG 0.9205，union 方案 0.9309（`node-sqlite` 0.9923、`typescript-async` 0.9679、`glm5-model` 0.9352）但 `tree-algo` 0.6888 且 `today-news` 仍为 0.9225；两方案均无重复、P@3 相同，当前方案在「树算法/新闻时效」类查询上更稳。
 
 ---

@@ -57,6 +57,16 @@
 - **兼容**：`available()` 只依赖宿主 `fetch`，不要求浏览器二进制存在；搜索与抓取提供方可用性相互独立；`apply()` 每次（含 HMR）重置配置并按范围夹取；`dispose()` 幂等。
 - **缓存与并发**：页面/正文抓取同 key 单飞合并；页面缓存 TTL 8 分钟；正文缓存支持 ETag/Last-Modified 条件请求与 304 复用；LRU 上限淘汰；SQLite 写入合并并摊销清理；缓存库路径可用 `WEB_SEARCH_CACHE_DB` 指定。
 
+## Round-3 已上线能力（2026-12-19）
+
+- **排名调优**：乘法相关性混合 + 低质域名因子 + 年份粒度时效；离线评测 NDCG@5 **0.9205 → 0.9313**，top-3 precision **0.8542 → 0.8750**，top5 重复 0，low-value top3 3→2，`tree-algo` 0.7204→0.8226、`title-lookup` 0.9299→1.0000，其余查询无回退。见 [docs/r3-rank-tuning.md](docs/r3-rank-tuning.md)。
+- **相关性闸门**：`site:` / `filetype:` 操作符不再充当主题词；`site:` 主机约束在 `filterOffTopicResults` 中强制；`《…》` 内整段命中不算主题（`电影《天气预报》`）；非年份查询接入通用 on-topic 兜底（保留 ≥2 条，否则恢复原列表）；`isWordLookup` 覆盖词典/歌曲/百科词条线索。闸门探针 precision **0.9444 → 1.0000**、recall 1.000、误杀 0。见 [docs/r3-gate.md](docs/r3-gate.md)。
+- **英文引擎退化检测**：`detectEnglishDegradation` 识别 Bing 对英文查询的退化答案（8/8 实测），退化时在 `content` 中给出明确警告并保留原始片段证据；不伪造结果、不换用不可用引擎。360 移动端分页 `pn=2` 仍未验证，`SO_PAGING_ENABLED` 保持 `false`。见 [docs/r3-engine.md](docs/r3-engine.md)。
+- **抓取**：HTTP connect 阶段对 `ECONNRESET/ETIMEDOUT/EPIPE/EAI_AGAIN/SOCKET/UND_ERR_CONNECT_TIMEOUT` 做受限重试 1 次（最多 2 次尝试，不影响 4xx 与已映射错误）；新增 17 条离线测试。12 站点真实探针前后状态/正文一致（重试未触发，无实测收益声索）。见 [docs/r3-extraction.md](docs/r3-extraction.md)。
+- **兼容与 CI**：GitHub Actions（Node 20/22/24 matrix）、`npm run test:ci` / `test:offline`（`unshare -n` 无网复跑）/ `bench:offline`；离线套件 **306 tests / 286 pass / 0 fail / 20 todo**（Node 24/22；Node 20 为 283 pass + 3 skipped）。见 [docs/r3-qa.md](docs/r3-qa.md)。
+- **未采纳**：混合中英 how-to 查询改写（`如何用 Python 实现决策树` → `Python 决策树 教程`）实测 Bing 分词仍不可用（`Python` 归到通用教程、`决策树` 归到管理学术语），分支 `r3/query-rewrite` 不合并，记录于 [docs/r3-query-rewrite.md](docs/r3-query-rewrite.md)。
+- 总览与真实实测表见 [docs/r3-report.md](docs/r3-report.md)。
+
 ## Round-2 已上线能力
 
 - **360 移动端入口**：中文查询主用 `m.so.com/s`（桌面 `www.so.com` 在受限网络会被 302 到验证码页）。解析 `data-pcurl` 卡片（`h3.res-title`、`p.g-main`），桌面 `res-list` 保留兼容。移动端单页（`SO_PAGING_ENABLED = false`）。
@@ -64,13 +74,15 @@
 - **排名融合**：`fuseByRrf`（RRF）+ `bm25Scores` + `rerank` + `selectDiverse`；离线评测 NDCG@5 0.9205（基线 0.9122）。
 - **相关性闸门**：`wholeRuns` / `onTopicSource` / `keepRelevant` / `isWordLookupQuery`。
 
-评测与实测数据见 [docs/r2-quality-report.md](docs/r2-quality-report.md)；CI/测试矩阵与 todo 结论见 [docs/r3-qa.md](docs/r3-qa.md)。
+评测与实测数据见 [docs/r2-quality-report.md](docs/r2-quality-report.md)、[docs/r3-report.md](docs/r3-report.md)；CI/测试矩阵与 todo 结论见 [docs/r3-qa.md](docs/r3-qa.md)。
 
 ### 已知限制
 
 - **360 限流**：受限网络下 `www.so.com` 返回 302 → `qcaptcha.so.com`，插件判定 `WEB_SEARCH_BLOCKED` 并回退 Bing，不会伪造结果；每次中文查询多付一次 302 探测（约 0.3 s）。移动端分页 `pn=2` 尚未验证。
-- **混合查询**：`如何用 Python 实现决策树` 这类句首为虚词的查询，引擎会把「如何」当主题，返回词典/歌曲页；360 移动端与 Bing 直连均复现，属查询侧句式问题。
-- **非年份查询**不做通用 on-topic 硬过滤（过滤后可能清空，故仅在年份查询上启用）。
+- **混合查询**：`如何用 Python 实现决策树` 这类句首为虚词的查询，引擎会把「如何」当主题，返回词典/歌曲页；360 移动端与 Bing 直连均复现，属查询侧句式问题；R3 的改写实验（`A B 教程`）经实测在 Bing 上同样不可用，未合并（见 [docs/r3-query-rewrite.md](docs/r3-query-rewrite.md)）。
+- **英文查询**：R3 只做退化检测与警告，未改善 Bing 对退化英文查询的结果质量（本环境无第二可用引擎）。
+- **整条回答 off-topic**：`filterOffTopicResults` 在保留 <2 条时恢复原列表（避免清空回答），因此极少数整条 off-topic 的查询仍会返回原结果；这是产品取舍，见 [docs/r3-gate.md](docs/r3-gate.md) §6。
+- **非年份查询**：R3 起接入通用 `filterOffTopicResults`，但保留「≥2 条」防空保护（见上条）；`site:` 主机约束与 `《…》` 整段保护在该过滤器中生效。
 - **4xx/5xx 语义**：README 契约写「作为结果返回」，而 `test/qa-contract.test.mjs:242` 的 todo 记录实际为抛出 `WEB_FETCH_FAILED`，二者待统一（见 [docs/r3-qa.md](docs/r3-qa.md) §3）。
 - **未纳入 CI**：真实网络/浏览器路径（`scripts/bench.mjs`、`scripts/live-probes.mjs`、`test/live-probe.mjs`）需外网 + Lightpanda，保持手动执行。
 
@@ -79,7 +91,7 @@
 测试套件完全离线：`fetch`、DNS 与浏览器均通过接缝打桩，不需要外网、Lightpanda 或 Playwright。
 
 ```sh
-# 离线全量测试（Node 24：252 tests / 232 pass / 0 fail / 20 todo，约 16 s）
+# 离线全量测试（Node 24：306 tests / 286 pass / 0 fail / 20 todo，约 17 s；Node 22 同；Node 20 为 283 pass + 3 skipped）
 node --import ./test/setup-cache.mjs --test test/*.test.mjs
 
 # 一键复现 CI（逐步骤 pass/fail + 耗时）
