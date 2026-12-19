@@ -46,3 +46,28 @@
 两个引擎（Lightpanda 的 CDP 连接与 Playwright Chromium）各自持有独立的浏览器句柄与启动 Promise，互不覆盖；连续失败降级时只丢弃 Lightpanda 连接，不会误关正在工作的 Chromium。
 
 缓存默认位于 `~/.cache/dsh-web-search-lightpanda/pages.db`，可用 `WEB_SEARCH_CACHE_DB` 覆盖。
+
+## 行为契约（2026-12-19 迭代后）
+
+- **搜索**：`maxResults` 夹到 1–20（默认 8，负数夹到 1，`NaN` 回落默认）；结果统一为 `url/title/snippet/summary/publishedAt`，带 `truncated`；空查询抛 `WEB_INVALID_QUERY`。
+- **抓取**：仅允许 http(s)、拒绝内嵌凭据与私有/回环/保留网段；重定向逐跳校验，最多 5 跳；HTTP 4xx/5xx 直接作为结果返回（不再升级浏览器）；成功结果带 `finalUrl` 与 `truncated`；响应有内容类型白名单、字符集探测、`Content-Length` 与流式字节上限、拦截页识别。
+- **错误码**：`WEB_SEARCH_TIMEOUT` / `WEB_SEARCH_CANCELLED`（调用方取消统一用该码）/ `WEB_SEARCH_BLOCKED` / `WEB_SEARCH_FAILED`、`WEB_FETCH_TIMEOUT` / `WEB_FETCH_BLOCKED` / `WEB_FETCH_TOO_LARGE` / `WEB_FETCH_FAILED`、`WEB_INVALID_QUERY` / `WEB_INVALID_URL`。Playwright 原始错误文本不再直接外泄。
+- **兼容**：`available()` 只依赖宿主 `fetch`，不要求浏览器二进制存在；搜索与抓取提供方可用性相互独立；`apply()` 每次（含 HMR）重置配置并按范围夹取；`dispose()` 幂等。
+- **缓存与并发**：页面/正文抓取同 key 单飞合并；页面缓存 TTL 8 分钟；正文缓存支持 ETag/Last-Modified 条件请求与 304 复用；LRU 上限淘汰；SQLite 写入合并并摊销清理；缓存库路径可用 `WEB_SEARCH_CACHE_DB` 指定。
+
+## 测试与基准
+
+```sh
+# 离线全量测试（213 tests / 191 pass / 0 fail / 22 todo，约 14 s；无需网络或浏览器）
+node --test test/*.test.mjs
+
+# 确定性缓存/单飞基准
+node scripts/bench-deterministic.mjs
+
+# 真实网络搜索/抓取基准（每次使用临时缓存库，结果写入 bench-results/）
+node scripts/bench.mjs
+node scripts/bench.mjs --queries "决策树 算法" "北京天气"
+node scripts/bench.mjs --offline
+```
+
+基准数据与实测说明见 [docs/iteration-report.md](docs/iteration-report.md) 与 [docs/benchmark-baseline.md](docs/benchmark-baseline.md)；天气/词条解析的现场探针记录见 [docs/quality-probes.md](docs/quality-probes.md)。

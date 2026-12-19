@@ -2755,7 +2755,10 @@ function dedupeNearDuplicates(sources) {
  */
 function isWordLookup(source) {
   const title = source.title ?? ''
-  if (/（[^）]{0,6}(汉语汉字|汉语词语|自然数|数学名词|管理学术语|汉语中表示)/.test(title)) return true
+  // Parenthesized dictionary glosses: 汉语汉字 / 汉语词语 / 汉语时间名词 / 自然数 / 数学名词
+  // / 管理学术语. Keep the list anchored to dictionary wording: a normal article like
+  // 「决策树（机器学习术语）」is not a word entry.
+  if (/（[^）]{0,6}(汉语|自然数|数学名词|管理学术语)/.test(title)) return true
   // Single CJK character + a short parenthesized gloss: 「新（汉语汉字）」is a word entry.
   // Requires the first character to be Han: 「Go（编程语言）」must not match.
   if (/^[\u3400-\u9fff][（(][^）)]{0,8}[)）]/.test(title) && title.length < 24) return true
