@@ -2660,8 +2660,16 @@ const GENERIC_QUERY_TERMS = new Set([
   '2024', '2025', '2026', '2027', '今天', '今天', '最近', '今年',
 ])
 
-/** Hosts that are aggregators/dictionaries rather than primary answers. */
-const LOW_VALUE_HOST_PENALTY = 0.04
+/**
+ * Multiplier applied to a low-value host's relevance (aggregators, encyclopedias,
+ * dictionary entries). 0.6 places such a page about one weighting step below a primary
+ * source of equal text/rank quality: it still appears, but never above a real answer.
+ */
+const LOW_VALUE_HOST_FACTOR = 0.6
+/** Smoothing for each blend factor, so a legitimate 0 costs a step rather than the product. */
+const BLEND_SMOOTH = 0.05
+/** Relevance a recency query's two-year-old page keeps: a dated page is demoted, not erased. */
+const FRESHNESS_FLOOR = 0.5
 
 /** Recency-intent markers. A result's freshness is only rewarded for these queries. */
 const RECENCY_QUERY_RE = /(最新|最近|今天|今日|今年|现在|now|latest|newest|202[4-9]年?|20[3-9][0-9])/i
@@ -2681,11 +2689,16 @@ function isRecencyQuery(query) {
  * bare `YYYY`, and relative `X天前` / `X小时前` / `X分钟前` forms. Only used to
  * break ties in favour of fresh pages for recency-intent queries; a page with
  * no date is never penalised.
+ *
+ * A bare year is stamped as 1 January of that year, which keeps this a plain timestamp.
+ * That stamp is NOT how recency should be judged — a page saying only `2026` is current
+ * all year, not "352 days old" in December — so ranking uses `freshnessOf`, which treats
+ * year-only dates at year granularity.
  */
 function extractResultDate(source) {
   const text = `${source?.title ?? ''} ${source?.snippet ?? ''} ${source?.url ?? ''}`
   const now = Date.now()
-  const rel = text.match(/(\d{1,4})\s*(天|小时|分钟|小时)前/)
+  const rel = text.match(/(\d{1,4})\s*(天|小时|分钟)前/)
   if (rel) {
     const n = Number(rel[1])
     if (Number.isFinite(n) && n >= 0) {
@@ -2704,6 +2717,40 @@ function extractResultDate(source) {
     if (Number.isFinite(t)) return t
   }
   return undefined
+}
+
+/** The year a result's text names with a bare `20YY`, or `undefined`. */
+function bareYearOf(source) {
+  const text = `${source?.title ?? ''} ${source?.snippet ?? ''} ${source?.url ?? ''}`
+  const match = text.match(/\b(20[2-9]\d)(?=\D|$)/)
+  return match ? Number(match[1]) : undefined
+}
+
+/**
+ * Where a dated page sits on the recency axis for a recency query: 1 is current, 0 is
+ * two or more years old, `null` means the page carries no date (neutral, never penalised).
+ *
+ * A date naming only a year is judged by the year, not by its 1 January stamp: on
+ * 2026-12-19 the correct answer to 今天 科技 新闻, dated 2026年, was stamped 352 days old
+ * and lost to an undated page, and on 2 January the same page would read as new. The
+ * current year counts as current, each earlier year is one step further back.
+ *
+ * Month/day dates decay linearly over 365 days, so a page from a few weeks ago still reads
+ * as current. Two years is the horizon either way.
+ */
+function freshnessOf(source, now = Date.now()) {
+  const text = `${source?.title ?? ''} ${source?.snippet ?? ''} ${source?.url ?? ''}`
+  // The bare-year match only fires when the year is not followed by a month/day, so it is
+  // already year-only; the relative-date check keeps `2026 3天前` on the exact path.
+  const yearOnly = /^\d{4}$/.test(text.match(/\b(20[2-9]\d)(?=\D|$)/)?.[1] ?? '')
+  const hasRelativeDate = /(\d{1,4})\s*(天|小时|分钟)前/.test(text)
+  if (yearOnly && !hasRelativeDate) {
+    const age = new Date(now).getUTCFullYear() - bareYearOf(source)
+    return age <= 0 ? 1 : Math.max(0, 1 - age / 2)
+  }
+  const date = extractResultDate(source)
+  if (date === undefined) return null
+  return Math.max(0, Math.min(1, 1 - (now - date) / (365 * 24 * 3600 * 1000)))
 }
 
 /**
@@ -2840,6 +2887,15 @@ function rerank(entries, query) {
   const bm25 = bm25Scores(entries, query)
   const recency = isRecencyQuery(query)
   const now = Date.now()
+  // The RRF contribution is normalised against the fused list *median*, not its maximum.
+  // RRF scores sit in a narrow band (1/(k+1) … 2/(k+1)), so dividing by the maximum made
+  // every realistic candidate land at 0.96–1.00: a result at rank 2 of two engines scored
+  // 0.98 against a rank-1 match's 1.00, i.e. engine order was worth ~2% of the total, and
+  // the text score decided the rest. Against the median the same gap is ~5%.
+  const fusedScores = entries.map(entry => entry.normalised).sort((a, b) => a - b)
+  const fusedScale = fusedScores.length > 0
+    ? (fusedScores[Math.floor(fusedScores.length / 2)] || fusedScores[fusedScores.length - 1] || 1)
+    : 1
   // Distinctive-term coverage pedestal: a result that matches at least one
   // distinctive query term is always preferred over one matching only generic
   // tokens, irrespective of engine rank. This is the ranking-side counterpart
@@ -2853,21 +2909,39 @@ function rerank(entries, query) {
       for (const term of distinctiveTerms) if (docText.includes(term)) covered += 1
       const coverage = distinctiveTerms.size > 0 ? covered / distinctiveTerms.size : 1
       const host = hostOf(entry.source)
-      const lowPenalty = LOW_VALUE_HOSTS.test(host) ? LOW_VALUE_HOST_PENALTY : 0
-      const date = recency ? extractResultDate(entry.source) : undefined
-      // A linear decay over 365 days: this year's page gets ~1.0, a 2-year-old
-      // page ~0.0. Pages without a date get no boost, so an evergreen answer is
-      // never demoted merely for lacking metadata.
-      const freshBoost = date === undefined ? 0
-        : 0.15 * Math.max(0, 1 - (now - date) / (365 * 24 * 3600 * 1000))
+      // Where the page sits on the recency axis: 1 is current, 0 is two or more years
+      // old, null when it carries no date at all (see freshnessOf).
+      const freshness = recency ? freshnessOf(entry.source, now) : null
+      // Relevance blends the two evidence sources multiplicatively: a candidate must be
+      // both well placed by the engines and well matched in its text. Each source is
+      // smoothed by a small constant so an honest 0 (an English page for a Chinese
+      // query has no matching 2-gram at all) costs one weighting step rather than the
+      // whole product. On 决策树 算法 原理 the old additive blend put 百度百科 (rank 2,
+      // BM25 1.00) above 知乎 (rank 3, BM25 0.88), i.e. it paid for the distinctive-term
+      // coverage bonus with an off-topic-ish aggregator result; in the product the rank
+      // advantage only pays off if the text match is comparable.
+      const relevance = (RRF_WEIGHT * (Math.min(1, entry.normalised / fusedScale) + BLEND_SMOOTH))
+        * (BM25_WEIGHT * (text.normalised + BLEND_SMOOTH)) + 0.25 * coverage
+      // Low-value hosts (encyclopedias, dictionary entries, Q&A aggregates) answer with
+      // the topic word rather than the question, so they are scaled down rather than
+      // penalised by a flat amount. A flat −0.04 could be cancelled by the +0.25 coverage
+      // term — which is exactly what happened on 决策树 算法 原理 and 随机森林 算法, where
+      // 百度百科 / CSDN 排行稿 outranked the article that actually explains the topic.
+      const hostFactor = LOW_VALUE_HOSTS.test(host) ? LOW_VALUE_HOST_FACTOR : 1
+      // Freshness is likewise a multiplier, and only for recency queries: an undated page
+      // is neutral, a current page keeps its relevance in full, a two-year-old page keeps
+      // half. The old additive +0.15 boost on 今天 科技 新闻 let a rank-1 2026 page and a
+      // rank-2 page dated 2020 finish 0.05 apart; the dated page is the worse answer, and
+      // the gap has to be wider than ordinary text-score noise to keep it out of rank 1.
+      const freshnessFactor = freshness === null ? 1 : FRESHNESS_FLOOR + (1 - FRESHNESS_FLOOR) * freshness
       return {
         source: entry.source,
         position,
         fused: entry.normalised,
         text: text.normalised,
         coverage,
-        score: RRF_WEIGHT * entry.normalised + BM25_WEIGHT * text.normalised
-          + 0.25 * coverage - lowPenalty + freshBoost,
+        freshness,
+        score: relevance * hostFactor * freshnessFactor,
       }
     })
     .sort((a, b) => {
@@ -5312,7 +5386,7 @@ export {
   normalizeWeatherQuery, isNoiseSource, titleIsTimeWord,
   onTopicCount, noiseCount, distinctHostCount, mergeTermResults, hostOf, siteOf,
   canonicalUrl, dedupeNearDuplicates, nearDuplicateTitle,
-  isRecencyQuery, extractResultDate,
+  isRecencyQuery, extractResultDate, freshnessOf, bareYearOf,
   extractArticleHttp, stripTags, decodeFetchEntities, anchorShare, isJunkBlock,
   stripJunkContainers, stripContainer, hasJunkClass, pickProseContainer, hasSentence, extractMetaDescription,
   classifyBrowserError, browserNavigationUrls, validateNavigationUrls, classifyContentType,
