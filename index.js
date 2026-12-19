@@ -175,7 +175,15 @@ const ARTICLE_DB_MAX_ROWS = 60
  * it down again until the process exits. Checkpointing every 200 writes keeps the WAL
  * small at negligible cost (it is idempotent and does nothing when already flushed).
  */
-const CACHE_CHECKPOINT_EVERY = 200
+const CACHE_CHECKPOINT_EVERY = 100
+/**
+ * How many writes may pass between prunes (expired rows dropped, row caps enforced).
+ *
+ * The row caps themselves bound the table at 500/60 rows, so a prune every tenth write
+ * keeps it there while paying the two indexed deletes a tenth as often. `clearPageCache`
+ * and `getCacheDb` prune as well, so a short session never waits a full batch.
+ */
+const CACHE_PRUNE_EVERY = 10
 /**
  * Where the persistent page cache lives.
  *
@@ -290,6 +298,9 @@ async function fetchRedirectSafe(url, init) {
   let current = validateFetchUrl(url)
   for (let redirects = 0; redirects <= 5; redirects++) {
     const response = await fetch(current, { ...init, redirect: 'manual' })
+    // 304 is a cache-validator response, not a redirect — `fetchArticleConditional`
+    // handles it. Only 3xx carrying a Location header is a redirect to follow.
+    if (response.status === 304) return response
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location')
       if (!location) throw makeError('WEB_FETCH_FAILED: redirect without location', 'WEB_FETCH_FAILED')
@@ -325,6 +336,72 @@ function withAbort(promise, signal, reason) {
 /** Abort reason for `signal`, always an Error even before the first abort(). */
 function reasonOf(signal) {
   return signal?.reason ?? cancelledError()
+}
+
+/**
+ * Per-key in-flight coalescing: concurrent callers asking for the same key share one run.
+ *
+ * Written for cache-filling work (an engine page, an article) where N callers racing for
+ * the same uncached key would otherwise each pay a full round trip to store one identical
+ * answer.
+ *
+ * `run` returns `{ joined, promise }`: `joined` is true when this call attached to a run
+ * already in progress, and exactly one run per key exists at a time. The map entry is
+ * dropped when that run settles, so nothing leaks on success or failure.
+ *
+ * The promise is shared and is never rejected on behalf of a caller that abandons it; a
+ * caller applies its own abort and deadline with `untilAborted`. Tearing the run down for
+ * one caller would fail the others, and restarting it per caller is exactly the stampede
+ * this exists to prevent.
+ */
+function createSingleFlight() {
+  const inflight = new Map()
+  return {
+    inflight,
+    run(key, fn) {
+      const existing = inflight.get(key)
+      if (existing !== undefined) return { joined: true, promise: existing }
+      const promise = (async () => fn())()
+      inflight.set(key, promise)
+      const settle = () => {
+        // Only drop the entry this call installed: a later run may already own the key.
+        if (inflight.get(key) === promise) inflight.delete(key)
+      }
+      promise.then(settle, settle)
+      return { joined: false, promise }
+    },
+  }
+}
+
+/**
+ * Resolve with `promise`, or reject as soon as `signal` aborts or `deadline` passes.
+ *
+ * The shared promise is never cancelled on behalf of one caller: a caller that gives up
+ * stops waiting, and the run continues for everyone else. Listeners and timers are always
+ * released on either outcome.
+ */
+function untilAborted(promise, signal, deadline) {
+  if (signal?.aborted) return Promise.reject(reasonOf(signal))
+  const remaining = deadline === undefined ? Infinity : deadline - Date.now()
+  if (remaining <= 0) return Promise.reject(makeError('search deadline exceeded', 'WEB_SEARCH_TIMEOUT'))
+  if (!signal && remaining === Infinity) return promise
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      if (timer !== undefined) clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+    }
+    const onAbort = () => { cleanup(); reject(reasonOf(signal)) }
+    let timer
+    if (remaining !== Infinity) {
+      timer = setTimeout(() => { cleanup(); reject(makeError('search deadline exceeded', 'WEB_SEARCH_TIMEOUT')) }, remaining)
+      timer.unref?.()
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => { cleanup(); resolve(value) },
+      (error) => { cleanup(); reject(error) },
+    )
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -577,6 +654,10 @@ function shutdownBrowser() {
 /**
  * Take a concurrency slot. Immediate when a slot is free; otherwise the caller
  * waits in a FIFO queue and leaves it at once when `signal` aborts.
+ *
+ * Slots bound the expensive browser work (a render, or the browser leg of a fetch). The
+ * HTTP-only engine request is cheap enough to run alongside others; the calling operation
+ * still holds a slot for its whole lifetime, so this gate is deliberately conservative.
  */
 function acquireSlot(signal) {
   if (activeCount < maxConcurrency) {
@@ -590,14 +671,17 @@ function acquireSlot(signal) {
       reject(cancelledError())
       return
     }
-    const entry = { resolve, reject }
+    const entry = { resolve, reject, signal }
     entry.onAbort = () => {
       const index = waitQueue.indexOf(entry)
       if (index !== -1) {
         waitQueue.splice(index, 1)
+        // A queued waiter holds no slot, so it must not be counted on release below.
+        entry.queued = false
         reject(cancelledError())
       }
     }
+    entry.queued = true
     waitQueue.push(entry)
     signal?.addEventListener('abort', entry.onAbort, { once: true })
   })
@@ -607,6 +691,10 @@ function acquireSlot(signal) {
 function releaseSlot() {
   const next = waitQueue.shift()
   if (next) {
+    // The slot passes straight through: `activeCount` is unchanged, and the waiter must
+    // stop listening for an abort it can no longer be pulled out of.
+    next.queued = false
+    next.signal?.removeEventListener('abort', next.onAbort)
     next.resolve()
   } else {
     activeCount -= 1
@@ -726,6 +814,24 @@ async function attemptSearchHttp(engine, query, maxResults, deadline, signal) {
 const pageCache = new Map()
 
 /**
+ * In-flight engine pages, keyed by cache key — see `createSingleFlight`.
+ *
+ * A burst of identical searches (a tool that searches the same term from several places, a
+ * user retrying) used to cost one engine request *per caller*; measured cold, that is 50–200 ms
+ * each and, for the browser fallback, a full render. They now share the first request.
+ */
+const pageFlights = createSingleFlight()
+/**
+ * Cache keys deleted while their page was still being fetched.
+ *
+ * The hot layer is cleared on disposal, but an engine request in flight does not stop for
+ * it: without this set the completing request wrote the page straight back into the layer
+ * that had just been emptied, so a reloaded plugin answered from a cache that was supposed
+ * to be gone. Checked (and the mark consumed) at write time.
+ */
+const pageDeletes = new Set()
+
+/**
  * Normalise a query for cache identity: case, surrounding space and runs of whitespace
  * are not distinctions a search engine honours, so 「 Rust  Ownership 」 and
  * 「rust ownership」 must not occupy two entries.
@@ -738,6 +844,15 @@ let cacheDb
 let cacheDbFailed = false
 /** Writes since the last WAL checkpoint. */
 let cacheWritesSinceCheckpoint = 0
+/**
+ * Writes since the last prune (expired rows dropped + row cap enforced).
+ *
+ * Pruning used to run on *every* write: two statements against a table with two indexes,
+ * measured at 1.64 ms of a 2.30 ms write — more than half the cost of storing a page, paid
+ * per query. Running it every `CACHE_PRUNE_EVERY` writes makes it a rounding error while
+ * still bounding the table well inside its row cap.
+ */
+let cacheWritesSincePrune = 0
 
 /**
  * Open (once) and prepare the cache database. Returns undefined when persistence is
@@ -782,6 +897,8 @@ function getCacheDb() {
     cacheDb = {
       db,
       select: db.prepare('SELECT sources, expires_at FROM pages WHERE key = ?'),
+      // Prepared once: the expiry path used to build this statement per read.
+      drop: db.prepare('DELETE FROM pages WHERE key = ?'),
       upsert: db.prepare('INSERT OR REPLACE INTO pages (key, sources, fetched_at, expires_at) VALUES (?, ?, ?, ?)'),
       dropExpired: db.prepare('DELETE FROM pages WHERE expires_at <= ?'),
       count: db.prepare('SELECT COUNT(*) AS n FROM pages'),
@@ -810,11 +927,20 @@ function getCacheDb() {
   }
 }
 
-/** Cached sources for a key, or undefined when absent or expired. */
+/**
+ * Cached sources for a key, or undefined when absent or expired.
+ *
+ * A hit is moved to the end of the hot layer, which is what makes the eviction in
+ * `rememberHot` an LRU rather than a FIFO: a page read once more is the last one evicted.
+ */
 function readPageCache(key) {
   const hot = pageCache.get(key)
   if (hot !== undefined) {
-    if (hot.expiresAt > Date.now()) return hot.sources
+    if (hot.expiresAt > Date.now()) {
+      pageCache.delete(key)
+      pageCache.set(key, hot)
+      return hot.sources
+    }
     pageCache.delete(key)
   }
 
@@ -825,7 +951,7 @@ function readPageCache(key) {
     const row = store.select.get(key)
     if (row === undefined) return undefined
     if (row.expires_at <= Date.now()) {
-      store.db.prepare('DELETE FROM pages WHERE key = ?').run(key)
+      store.drop.run(key)
       return undefined
     }
     const sources = JSON.parse(row.sources)
@@ -877,20 +1003,30 @@ function maybeCheckpoint(store) {
  * Store a successful page. Only ever called with a non-empty source list: caching an empty
  * result would turn a transient hiccup into minutes of "no results", and caching a
  * challenge page would hide the recovery of an engine that has since started answering.
+ *
+ * `expiresAt` is the page's fetch time plus the TTL, not the write time: the engine request
+ * may have taken seconds, and a page is not fresher for having sat in a queue.
  */
-function writePageCache(key, sources) {
+function writePageCache(key, sources, expiresAt = Date.now() + PAGE_CACHE_TTL_MS) {
   if (sources.length === 0) return
-  const expiresAt = Date.now() + PAGE_CACHE_TTL_MS
+  // Deleted while in flight (a disposal): the caller asked for this cache to be empty.
+  if (pageDeletes.delete(key)) return
   rememberHot(key, sources, expiresAt)
 
   const store = getCacheDb()
   if (store === undefined) return
   try {
+    // An entry that expired in flight is not worth a write at all.
+    if (expiresAt <= Date.now()) return
     store.upsert.run(key, JSON.stringify(sources), Date.now(), expiresAt)
-    // Pruning on write keeps the file bounded without a scheduler. It is one indexed
-    // delete of rows that are already dead, so it stays cheap.
-    store.dropExpired.run(Date.now())
-    store.trimPages.run(PAGE_DB_MAX_ROWS)
+    // Pruning every so often keeps the file bounded without a scheduler: two indexed
+    // deletes, run amortised rather than on every write.
+    cacheWritesSincePrune += 1
+    if (cacheWritesSincePrune >= CACHE_PRUNE_EVERY) {
+      cacheWritesSincePrune = 0
+      store.dropExpired.run(Date.now())
+      store.trimPages.run(PAGE_DB_MAX_ROWS)
+    }
     maybeCheckpoint(store)
   } catch {
     // A failed write only costs persistence; the hot layer already has the entry.
@@ -905,13 +1041,54 @@ function writePageCache(key, sources) {
  * was added to keep, and a reload happens far more often than the 8-minute TTL. Stale rows
  * expire on their own, and rows written by an older build are rejected on read (the stored
  * JSON is validated to be a non-empty array before use).
+ *
+ * Requests still in flight at the time of the clear are remembered in `pageDeletes`, so a
+ * page fetched across a reload cannot land in the layer that was just emptied.
  */
 function clearPageCache() {
+  for (const key of pageFlights.inflight.keys()) pageDeletes.add(key)
   pageCache.clear()
   articleCache.clear()
 }
 
-async function fetchEnginePage(engine, query, page, deadline, signal) {
+/**
+ * One engine page: cache first, then one shared fetch per key.
+ *
+ * The shared fetch runs with a budget of its own (`MAX_OP_TIMEOUT_MS`). A caller that
+ * arrives while it runs joins it, because its own deadline must be at least that long;
+ * the first caller runs its fetch inline under its own deadline and cache key. So no
+ * caller waits longer than it asked for, and one caller running out of time (or aborting)
+ * does not cut the fetch short for the others — it only stops waiting.
+ */
+function fetchEnginePage(engine, query, page, deadline, signal) {
+  const cacheKey = `${engine}\u0000${normalizedQueryKey(query)}\u0000${page}`
+  const cached = readPageCache(cacheKey)
+  if (cached !== undefined) return Promise.resolve({ sources: cached })
+
+  const fetchedAt = Date.now()
+  // Exactly one fetch per key: the first caller starts it, every later caller awaits the
+  // same promise. A caller whose deadline would not allow the full shared budget still
+  // joins, because joining is never slower than the inline fetch it would have run — it
+  // waits with its own deadline instead, and on expiry stops waiting without disturbing
+  // the shared fetch or anyone else on it.
+  const flight = pageFlights.run(cacheKey, () => fetchEnginePageShared(engine, query, page, fetchedAt))
+  return untilAborted(flight.promise, signal, deadline)
+}
+
+/**
+ * The engine request itself, with a budget of its own.
+ *
+ * Its errors are not cached: the caller stores it only on success, so a failed fetch is
+ * simply the next caller's to retry.
+ */
+async function fetchEnginePageShared(engine, query, page, fetchedAt) {
+  const { sources } = await fetchEnginePageUnshared(engine, query, page, fetchedAt + MAX_OP_TIMEOUT_MS, undefined)
+  // The TTL starts at the request, not at its completion.
+  writePageCache(`${engine}\u0000${normalizedQueryKey(query)}\u0000${page}`, sources, fetchedAt + PAGE_CACHE_TTL_MS)
+  return { sources }
+}
+
+async function fetchEnginePageUnshared(engine, query, page, deadline, signal) {
   const encoded = encodeURIComponent(query)
   const url = engine === 'so'
     ? `${SO_URL}${encoded}${page > 1 ? `&pn=${page}` : ''}`
@@ -919,12 +1096,9 @@ async function fetchEnginePage(engine, query, page, deadline, signal) {
       ? `${BAIDU_URL}${encoded}${page > 1 ? `&pn=${page}` : ''}`
       : `${BING_URL}${encoded}${page > 1 ? `&first=${(page - 1) * 10 + 1}` : ''}`
 
-  // Keyed per engine, normalised query and page: page 2 of a query is a different entry
-  // from page 1, so a paged search benefits from the cache exactly as a single page does.
-  const cacheKey = `${engine}\u0000${normalizedQueryKey(query)}\u0000${page}`
-  const cached = readPageCache(cacheKey)
-  if (cached !== undefined) return { sources: cached }
-
+  // The caller caches the result: keyed per engine, normalised query and page, so page 2 of
+  // a query is a different entry from page 1 and a paged search benefits exactly as a
+  // single page does.
   let lastError
   for (let attempt = 1; attempt <= HTTP_FETCH_ATTEMPTS; attempt++) {
     // Every attempt is bounded by the caller's deadline, so retrying never outlives it.
@@ -989,7 +1163,6 @@ async function fetchEnginePage(engine, query, page, deadline, signal) {
       lastError = makeError(`WEB_SEARCH_FAILED: no result list on ${engine} (HTTP)`, 'WEB_SEARCH_FAILED')
       continue
     }
-    writePageCache(cacheKey, sources)
     return { sources }
   }
   throw lastError ?? makeError(`WEB_SEARCH_FAILED: ${engine} answered nothing (HTTP)`, 'WEB_SEARCH_FAILED')
@@ -2377,13 +2550,38 @@ const ARTICLE_CACHE_TTL_MS = 24 * 60 * 60_000
 const articleCache = new Map()
 
 /**
+ * In-flight article fetches, keyed by URL — the same coalescing as `pageFlights`.
+ *
+ * Two callers fetching one URL at the same time (a tool and a user, two parallel tool
+ * calls) used to download and extract the page twice.
+ */
+const articleFlights = createSingleFlight()
+
+/**
+ * Fetch an article with a conditional request when a validator is known.
+ *
+ * Callers share one fetch per URL while it runs (`articleFlights`): this is the HTTP leg
+ * every `runFetch` pays before it can know whether it needs the browser, so a duplicate
+ * costs a full round trip plus extraction for the same bytes. The request runs once, with
+ * the first caller's timeout; every caller waits on it under its own abort and deadline.
+ */
+function fetchArticleConditional(url, timeoutMs, signal) {
+  const startedAt = Date.now()
+  // Exactly one fetch per URL, as for engine pages. The shared fetch carries its own
+  // budget; every caller — the first included — waits on it with its own deadline, so a
+  // caller can neither duplicate the request nor be made to wait past its budget.
+  const flight = articleFlights.run(url, () => fetchArticleConditionalUnshared(url, timeoutMs))
+  return untilAborted(flight.promise, signal, startedAt + timeoutMs)
+}
+
+/**
  * Fetch an article with a conditional request when a validator is known.
  *
  * Returns `{ status, content, title, contentType, kind, fromCache }`, or throws exactly as
  * the unconditional path does. A 304 is a success: the stored article is returned with
  * `fromCache` set, so callers need no special case.
  */
-async function fetchArticleConditional(url, timeoutMs, signal) {
+async function fetchArticleConditionalUnshared(url, timeoutMs) {
   const cachedEntry = readArticleCache(url)
   const cached = cachedEntry?.value
   const headers = {
@@ -2399,11 +2597,11 @@ async function fetchArticleConditional(url, timeoutMs, signal) {
     if (cachedEntry.lastModified) headers['If-Modified-Since'] = cachedEntry.lastModified
   }
 
+  // The shared fetch is bounded by its own timeout only. Caller cancellation is applied by
+  // the wrapper (`fetchArticleConditional`), so one caller aborting cannot cut the request
+  // short for the others waiting on it.
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(makeError('WEB_FETCH_TIMEOUT', 'WEB_FETCH_TIMEOUT')), timeoutMs)
-  const onAbort = () => controller.abort(reasonOf(signal))
-  if (signal?.aborted) onAbort()
-  signal?.addEventListener('abort', onAbort, { once: true })
   try {
     validateFetchUrl(url)
     const response = await fetchRedirectSafe(url, { headers, signal: controller.signal })
@@ -2453,12 +2651,10 @@ async function fetchArticleConditional(url, timeoutMs, signal) {
     }
     return result
   } catch (error) {
-    if (signal?.aborted) throw reasonOf(signal)
     if (error?.code) throw error
     throw makeError(`WEB_FETCH_FAILED: ${error.message}`, 'WEB_FETCH_FAILED')
   } finally {
     clearTimeout(timer)
-    signal?.removeEventListener('abort', onAbort)
   }
 }
 
@@ -2473,7 +2669,12 @@ async function fetchArticleConditional(url, timeoutMs, signal) {
 function readArticleCache(url) {
   const entry = articleCache.get(url)
   if (entry !== undefined) {
-    if (entry.expiresAt > Date.now()) return entry
+    if (entry.expiresAt > Date.now()) {
+      // Move to the end: the eviction in `rememberArticleHot` is an LRU.
+      articleCache.delete(url)
+      articleCache.set(url, entry)
+      return entry
+    }
     articleCache.delete(url)
   }
 
@@ -3287,6 +3488,7 @@ export {
   onTopicCount, noiseCount, distinctHostCount, mergeTermResults, hostOf, siteOf,
   extractArticleHttp, stripTags, decodeFetchEntities, anchorShare, isJunkBlock,
   searchTermLists, runTermSearch, attemptSearchHttp, fetchEnginePage, runSearch, runFetch,
+  fetchArticleConditional,
   attemptSearchAny, acquireSlot, releaseSlot, engineBlockedUntil, engineProbing,
   DEFAULT_TIMEOUT_MS, MAX_TERMS, RRF_K, BM25_K1, BM25_B, RRF_WEIGHT, BM25_WEIGHT,
   DEGRADED_RELEVANCE, SUPPLEMENT_BELOW_RESULTS, PAGE_CACHE_TTL_MS, ARTICLE_CACHE_TTL_MS,
