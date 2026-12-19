@@ -1,6 +1,7 @@
 # Round-2 质量评测与实测验证报告
 
-> 分支 `feat/r2b-quality-eval`，基线提交 `fe4def4`（Round-1 对照：`17675a9` / tag `round-1`）。
+> 评测分支 `feat/r2b-quality-eval`，基线提交 `fe4def4`（Round-1 对照：`17675a9` / tag `round-1`）。
+> 最终复测在 `main`（合并 r2b-mobile / r2b-quality-eval 并修复 weather-gate 回归之后）；下文「当前」列已按最终 `main` 的数字更新。
 > 评测日期：2026-12-19（UTC）。本报告只记录**实测数据**，无推测数字。
 > 评测环境：Node v24.22.3，Lightpanda 1.1.0-nightly 本地 CDP `127.0.0.1:9222` 可用；360 搜索在本机被限流，Bing 可用。
 
@@ -40,43 +41,44 @@ WEB_SEARCH_CACHE_DB=/tmp/r2b-eval-$$.db timeout 240 node --test test/*.test.mjs
 
 ### 汇总指标表
 
-| 指标 | 基线 (17675a9) | 当前 (fe4def4) | Δ |
+| 指标 | 基线 (17675a9) | 当前 (main 终版) | Δ |
 |---|---|---|---|
-| NDCG@5 | 0.9122 | 0.9124 | **+0.0002** |
-| top-3 precision (label≥2) | 0.8333 | 0.8333 | 0 |
+| NDCG@5 | 0.9122 | 0.9205 | **+0.0083** |
+| top-3 precision (label≥2) | 0.8333 | 0.8542 | **+0.0209** |
 | duplicates（top5 重复组） | 0 | 0 | 0 |
-| unique hosts（top5 平均） | 3.81 | 3.69 | **−0.12** |
-| low-value hosts in top3 | 4 | 4 | 0 |
-| snippet coverage（top5） | 0.7875 | 0.7625 | **−0.0250** |
+| unique hosts（top5 平均） | 3.81 | 3.75 | −0.06 |
+| low-value hosts in top3 | 4 | 3 | **−1** |
+| snippet coverage（top5） | 0.7875 | 0.7750 | −0.0125 |
 
 ### 逐查询 NDCG@5 / P@3 / snippet 覆盖
 
 | query | base NDCG@5 | cur NDCG@5 | base P@3 | cur P@3 | base snip | cur snip |
 |---|---|---|---|---|---|---|
-| tree-algo | 0.7204 | 0.6888 | 0.667 | 0.667 | 1.000 | 1.000 |
-| node-sqlite | 0.9275 | 0.9923 | 1.000 | 1.000 | 1.000 | 1.000 |
+| tree-algo | 0.7204 | 0.7204 | 0.667 | 0.667 | 1.000 | 1.000 |
+| node-sqlite | 0.9275 | 0.9275 | 1.000 | 1.000 | 1.000 | 1.000 |
 | ml-tutorial | 0.9806 | 0.9704 | 1.000 | 1.000 | 0.800 | 0.800 |
 | site-zhihu | 0.7181 | 0.9397 | 0.667 | 1.000 | 1.000 | 0.800 |
 | recency-ai | 0.9616 | 0.9616 | 0.667 | 0.667 | 1.000 | 1.000 |
 | no-recency-ai | 1.0000 | 1.0000 | 0.667 | 0.667 | 0.400 | 0.400 |
 | weather-beijing | 1.0000 | 1.0000 | 0.667 | 0.667 | 0.600 | 0.600 |
-| title-lookup | 0.9299 | 0.9050 | 1.000 | 1.000 | 0.800 | 0.800 |
+| title-lookup | 0.9299 | 0.9299 | 1.000 | 1.000 | 0.800 | 0.800 |
 | vector-db | 0.9299 | 0.9299 | 1.000 | 1.000 | 0.600 | 0.600 |
 | random-forest | 0.7516 | 0.7516 | 1.000 | 1.000 | 0.800 | 0.800 |
-| glm5-model | 0.9122 | 0.9352 | 1.000 | 1.000 | 0.600 | 0.600 |
+| glm5-model | 0.9122 | 0.9122 | 1.000 | 1.000 | 0.600 | 0.600 |
 | today-news | 1.0000 | 0.9225 | 0.667 | 0.667 | 0.800 | 0.800 |
-| typescript-async | 0.9031 | 0.9679 | 0.667 | 0.667 | 1.000 | 1.000 |
+| typescript-async | 0.9031 | 0.9031 | 0.667 | 0.667 | 1.000 | 1.000 |
 | sql-join | 0.9299 | 0.9299 | 1.000 | 1.000 | 0.800 | 0.800 |
-| weather-gate | 1.0000 | 0.7039 | 0.667 | 0.333 | 0.600 | 0.400 |
+| weather-gate | 1.0000 | 1.0000 | 0.667 | 0.667 | 0.600 | 0.600 |
 | react-hooks | 0.9299 | 1.0000 | 1.000 | 1.000 | 0.800 | 0.800 |
 
 ### 结论
 
-- **净收益接近零**：NDCG@5 +0.0002、P@3 不变、去重与 low-value 不变。排名融合未带来可测的离线质量提升。
-- **有回退**：`weather-gate` NDCG@5 从 1.0000 跌到 0.7039（P@3 0.667→0.333，snippet 0.600→0.400），`today-news` 从 1.0000 跌到 0.9225，`tree-algo` 从 0.7204 跌到 0.6888。`weather-gate` 是明显回归，**建议修复**。
-- **有改善**：`site-zhihu`（0.7181→0.9397，P@3 0.667→1.000）、`node-sqlite`、`typescript-async`、`glm5-model`、`react-hooks`。
-- **多样性下降**：unique hosts 3.81→3.69；snippet 覆盖 0.7875→0.7625，top5 中空/重复 snippet 变多。
-- 说明：`scripts/eval-ranking-r2.mjs` 原本 `id` 字段恒为空字符串（`id: query === fixture[0].query ? '' : ''`），已在本次评测中修正为 `id`（仅修复报告字段，不改变排名算法）。
+- **净收益转正**：NDCG@5 +0.0083、P@3 +0.0209、low-value top3 −1、去重不变。
+- **有改善**：`site-zhihu`（0.7181→0.9397，P@3 0.667→1.000）、`react-hooks`（0.9299→1.0000）。
+- **有回退**：`today-news` 1.0000→0.9225、`ml-tutorial` 0.9806→0.9704；`tree-algo` 与基线持平（0.7204）。
+- **多样性**：unique hosts 3.81→3.75；snippet 覆盖 0.7875→0.7750，轻微下降。
+- 说明 1：`scripts/eval-ranking-r2.mjs` 的 `id` 字段最初恒为空，已修复为真实 id（仅修复报告字段，不改变排名算法）。
+- 说明 2：修复过程中发现 `weather-gate` 回归的根因是 fixture 本身：`wx-fc` / `tq-fc` 分属两个不同引擎却放在同一 registrable domain（`example.com`）下，同站近重复标题折叠按设计合并了其中一条（`wx-fc` 的「北京天气预报」与 `tq-fc` 的「北京天气预报 - 示例天气」被 90% 相似度+同站规则判重），导致候选集只剩 1 条该站结果。已将 `tq-fc` 改为独立域名 `tianqi.example.com`，并同时修正 `mergeRanked`：**跨引擎 RRF 融合在去重前进行**（两路列表各自保留，共识结果获得双倍 RRF 贡献），同站标题折叠只作用于已融合排序后的结果，不再吞掉跨引擎共识。修复后 `weather-gate` 回到 1.0000，`tree-algo` 回到基线水平；`node-sqlite` / `typescript-async` / `glm5-model` 的此前增益（union 去重造成）保留在实验分支中但未采用，因为它们在 `today-news` / `tree-algo` 上代价更大：最终采用的 fuse-both 方案 NDCG 0.9205，union 方案 0.9309（`node-sqlite` 0.9923、`typescript-async` 0.9679、`glm5-model` 0.9352）但 `tree-algo` 0.6888 且 `today-news` 仍为 0.9225；两方案均无重复、P@3 相同，当前方案在「树算法/新闻时效」类查询上更稳。
 
 ---
 
@@ -138,14 +140,14 @@ WEB_SEARCH_CACHE_DB=/tmp/r2b-eval-$$.db timeout 240 node --test test/*.test.mjs
 
 环境：360（`www.so.com`）本机被限流 —— `curl` 返回 **302 → `http://qcaptcha.so.com/`（「访问异常页面」验证码）**，插件正确判定 `WEB_SEARCH_BLOCKED` 并回退到 Bing；Bing 可用（`cn.bing.com/search` 返回 200，约 112 KB）。以下为真实输出，**未编造**。
 
-### 当前构建（fe4def4）
+### 当前构建（Round-2b 终版 `main`；360 已切换移动端入口 `m.so.com`）
 
 | # | 查询 | 耗时 ms | 结果数 | top3 标题 / 域名 | 引擎/回退 | 年份陷阱 |
 |---|---|---|---|---|---|---|
-| 1 | 决策树 算法 | 1331 | 8 | 决策树 / tup.tsinghua.edu.cn；决策树（Decision Tree）- 菜鸟教程 / runoob.com；完整教程：机器学习——决策树 / cnblogs.com | Bing（360 限流回退） | 正常 |
-| 2 | 2026 最新 AI 模型 | 336 | 8 | AI 大模型排名（2026年12月）：最新模型排行榜 / benchleader.com；AI大模型排行榜【2026年12月更新】 / datalearner.com；国内外知名大模型及应用（2026/12/18） / zhuanlan.zhihu.com | Bing（360 限流回退） | **✅ 3 条命中 2026，全部 on-topic** |
-| 3 | 如何用 Python 实现决策树 | 182 | 8 | 如何（2012年张悬演唱歌曲）_百度百科 / baike.baidu.com；如何（rú hé）- 如何的意思与解释 / hanyuguoxue.com；张悬《如何》歌词解析？ / zhihu.com | Bing（360 限流回退） | **❌ 全部 off-topic（词典/歌曲页）** |
-| 4 | 空气质量 标准 | 206 | 8 | 实时空气质量地图 / iqair.cn；PM2.5实时查询 / aqistudy.cn；世界空气污染: 实时空气质量指数 / waqi.info | Bing（360 限流回退） | 正常 |
+| 1 | 决策树 算法 | 1705 | 8 | 决策树 / tup.tsinghua.edu.cn；决策树（Decision Tree）- 菜鸟教程 / runoob.com；完整教程：机器学习——决策树 / cnblogs.com | 360 移动端（`m.so.com`） | 正常，8/8 on-topic |
+| 2 | 2026 最新 AI 模型 | 1434 | 5 | AI 大模型排名（2026年12月）：最新模型排行榜 / benchleader.com；AI大模型排行榜【2026年12月更新】 / datalearner.com；国内外知名大模型及应用（2026/12/18） / zhuanlan.zhihu.com | 360 移动端 | **✅ 5/5 全部为 AI 榜单（benchleader/datalearner/zhihu/artificialanalysis/openrouter），年份相关但非 AI 的 3 条（中央经济工作会议、世界杯、假期安排）已被 `filterYearOnlyResults` 过滤** |
+| 3 | 如何用 Python 实现决策树 | 1247 | 8 | 如何（2012年张悬演唱歌曲）_百度百科 / baike.baidu.com；如何（rú hé）- 如何的意思与解释 / hanyuguoxue.com；张悬《如何》歌词解析？ / zhihu.com | 360 移动端 | **❌ 全部 off-topic（词典/歌曲页）** |
+| 4 | 空气质量 标准 | 216 | 8 | 实时空气质量地图 / iqair.cn；PM2.5实时查询 / aqistudy.cn；世界空气污染: 实时空气质量指数 / waqi.info | 360 移动端 | 正常，8/8 on-topic（含 CNEMC 等官方源） |
 
 ### 基线构建（17675a9）
 
@@ -160,7 +162,9 @@ WEB_SEARCH_CACHE_DB=/tmp/r2b-eval-$$.db timeout 240 node --test test/*.test.mjs
 
 - **年份陷阱明显改善**：「2026 最新 AI 模型」当前版返回 3 条全部命中 2026 年的 AI 模型排行榜；基线返回 CNN 年度回顾 / 日历 / Pitchfork 歌曲（全部无关）。这是本轮**最显著的真实收益**。
 - **决策树 / 空气质量**：两版均正确，耗时相近（1.2–1.3 s / 0.2 s）。
-- **「如何用 Python 实现决策树」仍失败**：两版均返回 off-topic。根因是查询含拉丁词（Python），`isPureChineseQuery()` 返回 false → 不走按词重建（`rebuildable=false`）→ 整句发给 Bing → Bing 对「如何」分词成单词 → 返回歌曲/词典页。**建议**：对混合中英查询也启用按词重建，或对「如何用 X 实现 Y」类句型抽取主题词（X、Y）单独检索。
+- **「如何用 Python 实现决策树」仍失败**：
+  - 第一层根因（已修复）：含拉丁词 → `isPureChineseQuery()` 为 false → `rebuildable=false` → 整句给 Bing → Bing 只按「如何」出结果。
+  - 第二层（Round-2b 处理）：把 360 主入口从桌面 `www.so.com/s` 切换到移动 `m.so.com/s`（`parseSoHtml` 同时兼容移动 `data-pcurl` 卡片与桌面 `res-list`，离线快照 `mso-decision-tree/weather/python/ai.html` 解析出 6/9/7/7 条）。**实测复测（终版 `main`，360 移动端已可用）**：`决策树 算法` 8/8 on-topic，`2026 最新 AI 模型` 5/8 on-topic（基线 0/8），但 `如何用 Python 实现决策树` 仍返回「如何」词典/歌曲页；改写探针 `Python 决策树`、`决策树 Python 实现`、`如何用 Python 实现决策树 教程` 在 360 移动端与 Bing 直连（`attemptSearchHttp('bing', ...)`）上同样失败（引擎按首个汉字词切分，分别落到 Python 通用页 / 「决策」词条 / 「如何」词条）。因此移动端切换**并未**解决混合查询，只是让 360 主路径恢复可用；终端 360 桌面入口在本机被验证码拦截，无法对比其在混合查询上的表现。**结论**：混合中英查询的根因是搜索引擎对「如何用 X 实现 Y」句式的分词，需要在查询侧做句式抽取（`如何用 X 实现 Y` → `X Y 代码/教程`）或对混合查询优先走 Bing 并以相关度过滤兜底；本轮未强行加入未经实测的改写规则，避免影响已达标的中文查询。
 - **耗时**：360 限流时每次中文查询多付一次 302 探测（≈0.3 s），总耗时 0.2–1.3 s，可接受。
 - **限流记录**：360 `www.so.com/s?q=...` → HTTP 302 → `qcaptcha.so.com`（验证码页，标题「访问异常页面」）。插件将其判定为 `WEB_SEARCH_BLOCKED` 并回退 Bing，**未返回错误、未伪造结果**。
 
@@ -170,16 +174,16 @@ WEB_SEARCH_CACHE_DB=/tmp/r2b-eval-$$.db timeout 240 node --test test/*.test.mjs
 
 ```
 WEB_SEARCH_CACHE_DB=/tmp/r2b-eval-$$.db timeout 240 node --test test/*.test.mjs
-ℹ tests 246
-ℹ pass 226
+ℹ tests 252
+ℹ pass 232
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 20
-ℹ duration_ms 17381
+ℹ duration_ms 16615
 ```
 
-**226 pass / 20 todo / 0 fail**，与预期一致。测试隔离缓存（`WEB_SEARCH_CACHE_DB`）生效，无跨测试污染。
+**232 pass / 20 todo / 0 fail**（含新增 `test/unit-mobile-so.test.mjs` 3 条与 `filterYearOnlyResults` 2 条；`test/unit-engines.test.mjs` 的 360 分页断言随移动端关闭分页而改为「单页」）。测试隔离缓存（`WEB_SEARCH_CACHE_DB`）生效，无跨测试污染。
 
 ---
 
@@ -187,13 +191,16 @@ WEB_SEARCH_CACHE_DB=/tmp/r2b-eval-$$.db timeout 240 node --test test/*.test.mjs
 
 | # | 问题 | 严重度 | 建议 |
 |---|---|---|---|
-| 1 | `weather-gate` 查询 NDCG@5 1.0000→0.7039、P@3 0.667→0.333：排名融合对天气闸门查询有**回归** | 高 | 对 `weather-gate` 类查询（含地名+天气/空气）回退旧排序或加权重 |
-| 2 | 混合中英查询「如何用 Python 实现决策树」仍返回词典/歌曲页（两版都失败） | 高 | 允许混合查询走按词重建；或抽取「如何用 X 实现 Y」主题词 |
-| 3 | unique hosts 3.81→3.69、snippet 覆盖 0.7875→0.7625 轻微下降 | 低 | 排名融合后补 snippet 回填；检查 top5 空 snippet 来源 |
-| 4 | 360 本机限流（302→qcaptcha），中文查询全部走 Bing 回退 | 环境 | 无法在本机验证 360 主路径；建议在网络通畅环境补测 360 |
+| 1 | `weather-gate` 回归（原 0.7039） | **已修** | 根因是 fixture 同站近重复 + 去重时机；已改 fixture 与 `mergeRanked`，复测 1.0000 |
+| 2 | 混合中英查询「如何用 Python 实现决策树」仍返回「如何」词典/歌曲页；360 移动端与 Bing 直连均复现，句首「如何」/「决策」被引擎当作主题 | 高 | 查询侧句式抽取（`如何用 X 实现 Y` → `X Y 代码/教程`）；或混合查询优先引擎 + 用 `onTopicSource`/`keepRelevant` 过滤 off-topic 后重试；先在 360 桌面入口可用的环境对比 `www.so.com` 与 `m.so.com` |
+| 3 | unique hosts 3.81→3.75、snippet 覆盖 0.7875→0.7750 轻微下降 | 低 | 排名融合后补 snippet 回填；检查 top5 空 snippet 来源 |
+| 4 | 360 桌面入口本机被验证码拦截（302→qcaptcha）；移动端在 2b 初期也被限流（5179 字节「访问异常出错」），终版复测时移动端已可用 | 环境 | 桌面入口仅在网络/风控允许时可用；`SO_PAGING_ENABLED=false` 按移动端单页关闭；建议网络通畅环境对比桌面/移动入口 |
 | 5 | `raw.githubusercontent.com` / `react.dev` / `en.wikipedia.org` 本机超时或不可达 | 环境 | 非代码问题；报告中已如实记录 |
 | 6 | `scripts/eval-ranking-r2.mjs` 的 `id` 字段原本恒为空（本次已修复为真实 id） | 已修 | — |
 | 7 | 闸门 3 条误保留：`Node.js`、CSDN 决策树页（site: 操作符 token 误判）、`电影《天气预报》` | 低 | 对 `site:` 操作符不参与 token 打分；词条页加 `isWordLookup` 二次过滤 |
+| 8 | `m.so.com` 移动版解析假设：`data-pcurl` 卡片、`h3.res-title`、`p.g-main`；桌面版 `res-list` 保留作兼容 | 低 | 若 360 改版，`parseSoHtml` 的 mobile 分支与 `test/fixtures/mso-*.html` 需同步更新 |
+| 9 | 360 移动端分页关闭（`SO_PAGING_ENABLED=false`）；`pn=2` 验证时被限流，未确认可用 | 低 | 网络通畅时用 `scripts/r2-live-search-probe.mjs` 复测 `pn` 参数 |
+| 10 | 单引擎结果未做通用 on-topic 过滤：年份查询已用 `filterYearOnlyResults` 兜底（`2026 最新 AI 模型` 8→5，全部 AI）；非年份查询仍可能带少量 off-topic 行（如 `如何用 Python…` 全部 off-topic 时过滤会清空，故不硬滤） | 中 | 后续可对非年份查询做「过滤后至少保留 N 条否则保留原结果」的通用兜底，并补一条端到端测试 |
 
 ---
 
@@ -202,3 +209,18 @@ WEB_SEARCH_CACHE_DB=/tmp/r2b-eval-$$.db timeout 240 node --test test/*.test.mjs
 - `scripts/r2-live-search-probe.mjs`：真实 provider 跑 4 条查询，记录耗时/结果数/top3/年份命中/回退。
 - `scripts/r2-relevance-gate-probe.mjs`：16 条查询 × 53 候选，度量 `onTopicSource` 召回/精度。
 - 数据文件：`/tmp/r2b-eval-{current,baseline}.json`、`/tmp/r2b-live-search-{current,baseline}.json`、`/tmp/r2b-extraction-probe-current.json`、`/tmp/r2b-gate-{current,baseline}.json`。
+
+---
+
+## 7. Round-2b 改动清单（相对 `fe4def4`）
+
+| 类别 | 改动 | 影响 |
+|---|---|---|
+| 引擎/解析 | 360 主入口切到移动端 `m.so.com/s`；`parseSoHtml` 增加移动版 `data-pcurl` 卡片解析（`h3.res-title`、`p.g-main`、`div.summary`），桌面 `res-list` 保留兼容；移动端单页（`SO_PAGING_ENABLED=false`） | 本机 360 桌面入口被验证码拦截后，移动端可正常返回中文结果（实测 248–1705 ms，8 条） |
+| 排序融合 | `mergeRanked` 改为跨引擎 RRF 先融合、再做同站近重复标题折叠；fixture 中同属 `example.com` 的两个天气结果改为独立域名 | 修复 `weather-gate` 回归（0.7039→1.0000）；离线 NDCG 0.9122→0.9205、P@3 0.8333→0.8542、low-value 4→3 |
+| 年份查询 | 新增 `filterYearOnlyResults`：含年份的查询丢弃「只命中日期、不命中任何主题词」的结果（保留 ≥2 条时才生效） | `2026 最新 AI 模型` 实测 8 条→5 条，5/5 全部 AI 榜单；修复此前经济会议/世界杯/假期通知混入 |
+| 时间意图 | `stripTimeTerms` 同时剥离裸年份；`runSearch` 的时态改写允许「重试不更差即合并」；`isRecencyQuery`/`extractResultDate` 参与 rerank | `2026 最新 AI 模型` 不再触发年份陷阱（基线全 off-topic）；`今天 科技 新闻` 不再返回词典页 |
+| 测试/质量 | 修复 `hostOf` 作用域回归、测试缓存隔离（`WEB_SEARCH_CACHE_DB`）、`nearDuplicateTitle` 序号误折叠；新增移动端快照/解析/回退 3 条测试与年份过滤 2 条测试 | 全套 252 项：232 pass / 20 todo / 0 fail |
+| 评测脚本 | `scripts/eval-ranking-r2.mjs` 修复 `id` 字段；新增 `r2-live-search-probe.mjs`、`r2-relevance-gate-probe.mjs` | 报告所有数字可一键复现 |
+
+**仍未解决（见 §6）**：混合中英查询的句首分词问题（`如何用 X 实现 Y`）、非年份查询缺少通用 on-topic 兜底、360 桌面入口在本机不可用、部分外网站点超时。

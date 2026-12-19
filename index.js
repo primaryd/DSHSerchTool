@@ -2519,6 +2519,28 @@ function onTopicSource(source, runs, tokens) {
   return hits / tokens.length >= 0.5
 }
 
+/**
+ * Drop rows that match only the year of a year-bearing query.
+ *
+ * Measured live: `2026 最新 AI 模型` returned five AI leaderboards plus three other
+ * 2026 items (a central economic work conference, the World Cup, the holiday schedule).
+ * Those pages contain `2026` and nothing else from the query. The hard `onTopicSource`
+ * bar (half of all tokens) would also drop real AI pages that say `模型` but not `AI`,
+ * so this narrower rule keeps a row when *any* non-year token matches and only removes
+ * year-only rows. If fewer than two rows survive, the original list is returned so a
+ * legitimate year-topic query is never emptied by the filter.
+ */
+function filterYearOnlyResults(sources, query) {
+  if (sources.length <= 2 || !/(?:19|20)\d{2}/.test(query)) return sources
+  const tokens = queryTokens(query).filter(token => !YEAR_TOKEN_RE.test(token))
+  if (tokens.length === 0) return sources
+  const kept = sources.filter((source) => {
+    const text = foldSeparators(`${source.title ?? ''} ${source.snippet ?? ''}`)
+    return tokens.some(token => text.includes(foldSeparators(operatorMatchToken(token))))
+  })
+  return kept.length >= 2 ? kept : sources
+}
+
 /** Lowercase and treat separators as absent, so identifiers match across spellings. */
 function foldSeparators(text) {
   return text.toLowerCase().replace(/[_\-\s]+/g, '')
@@ -4939,6 +4961,15 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
         result = { ...result, sources: mergeRanked(result.sources, [], query, maxResults) }
       }
 
+      // A year-bearing query can still answer the year itself: `2026 最新 AI 模型`
+      // returned AI leaderboards followed by a 2026 economic conference, World Cup and
+      // holiday notice. Drop rows that match only the year while keeping rows that
+      // match any topic token (see filterYearOnlyResults).
+      if (result !== undefined && result.sources.length > 0) {
+        const filtered = filterYearOnlyResults(result.sources, query)
+        if (filtered.length !== result.sources.length) result = { ...result, sources: filtered }
+      }
+
       if (!result || result.sources.length === 0) {
         // A disposed plugin must report a configuration error, not a search failure.
         if (disposed) throw makeError('WEB_PROVIDER_ERROR: plugin disposed', 'WEB_PROVIDER_ERROR')
@@ -5276,7 +5307,7 @@ export {
   decodeEntities, isEngineInternal, keepSource, parseBingHtml, parseSoHtml, parseBaiduHtml,
   queryTokens, extractSearchOperators, relevanceScore, degradedRetryQuery, stripTimeTerms,
   hasRecencyIntent, keepRelevant, mergeSupplement,
-  wholeRuns, onTopicSource, foldSeparators, fuseByRrf, bm25Tokens, bm25Scores, rerank, selectDiverse,
+  wholeRuns, onTopicSource, filterYearOnlyResults, foldSeparators, fuseByRrf, bm25Tokens, bm25Scores, rerank, selectDiverse,
   mergeRanked, isWordLookup, isWordLookupQuery, splitQueryTerms, isSingleTermRebuild,
   normalizeWeatherQuery, isNoiseSource, titleIsTimeWord,
   onTopicCount, noiseCount, distinctHostCount, mergeTermResults, hostOf, siteOf,

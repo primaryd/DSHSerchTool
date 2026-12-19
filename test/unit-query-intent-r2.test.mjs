@@ -12,7 +12,7 @@ import {
   normalizeWeatherQuery, stripTimeTerms, hasRecencyIntent, queryTokens,
   splitQueryTerms, isSingleTermRebuild, extractSearchOperators, isWordLookupQuery,
   isWordLookup, isNoiseSource, keepRelevant, relevanceScore, hasLatin,
-  onTopicCount, noiseCount, distinctHostCount, titleIsTimeWord,
+  onTopicCount, noiseCount, distinctHostCount, titleIsTimeWord, filterYearOnlyResults,
 } from '../index.js'
 
 // ---------------------------------------------------------------------------
@@ -199,4 +199,37 @@ test('hasLatin: mixed CN/Latin detection', () => {
   assert.equal(hasLatin('Node.js 教程'), true)
   assert.equal(hasLatin('LLM 全称'), true)
   assert.equal(hasLatin('决策树 算法'), false)
+})
+
+test('year-bearing queries drop rows that match only the year', () => {
+  const rows = [
+    { url: 'https://benchleader.com', title: 'AI 大模型排名（2026年12月）：最新模型排行榜', snippet: '' },
+    { url: 'https://zhihu.com/p/1', title: '国内外知名大模型及应用——模型/应用维度', snippet: '模型在视觉感知方面表现卓越' },
+    { url: 'https://cac.gov.cn/1', title: '中央经济工作会议在北京举行', snippet: '总结2026年经济工作，部署2027年' },
+    { url: 'https://baike.baidu.com/wc', title: '2026年国际足联世界杯_百度百科', snippet: '2026年美加墨世界杯' },
+    { url: 'https://gov.cn/holiday', title: '国务院办公厅关于2026年部分节假日安排的通知', snippet: '2026年元旦、春节' },
+  ]
+  const kept = filterYearOnlyResults(rows, '2026 最新 AI 模型')
+  assert.deepEqual(kept.map(r => r.url), ['https://benchleader.com', 'https://zhihu.com/p/1'])
+})
+
+test('year filter leaves non-year queries and genuine year-topic queries alone', () => {
+  const rows = [{ url: 'a', title: '决策树', snippet: '' }, { url: 'b', title: '算法', snippet: '' }, { url: 'c', title: 'x', snippet: '' }]
+  assert.equal(filterYearOnlyResults(rows, '决策树 算法'), rows)
+  const holiday = [
+    { url: 'a', title: '2026年部分节假日安排', snippet: '元旦 春节' },
+    { url: 'b', title: '2026年放假安排来了', snippet: '元旦 春节 国庆' },
+    { url: 'c', title: '2026年日历', snippet: '' },
+  ]
+  // The year-only calendar row is dropped; the two rows matching the topic stay, so
+  // the filter is allowed to apply (>= 2 survivors).
+  assert.deepEqual(filterYearOnlyResults(holiday, '2026年放假安排').map(r => r.url), ['a', 'b'])
+  // When fewer than two rows would survive, the original list comes back instead of
+  // emptying a legitimate year-topic query.
+  const yearOnly = [
+    { url: 'a', title: '2026年日历', snippet: '' },
+    { url: 'b', title: '2026年历', snippet: '' },
+    { url: 'c', title: '2026 年', snippet: '' },
+  ]
+  assert.equal(filterYearOnlyResults(yearOnly, '2026年放假安排').length, 3)
 })
