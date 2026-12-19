@@ -20,6 +20,7 @@ import {
   getLightpandaBrowser,
   closeSharedBrowser,
   noteLightpandaFailure,
+  runFetch,
   MAX_RESULTS_CAP,
   DEFAULT_TIMEOUT_MS,
   DEFAULT_FETCH_TIMEOUT_MS,
@@ -473,4 +474,31 @@ test('HMR dispose then re-apply registers fresh providers and clears cooldowns',
   assert.equal(__browserState().lightpandaBlockedUntil, 0)
   assert.equal(__browserState().disposed, false)
   await second.dispose()
+})
+
+test('a browser-leg timeout reports WEB_FETCH_TIMEOUT, not cancellation', async () => {
+  const stub = stubFetch(() => htmlResponse('<html><body><p>Short page.</p></body></html>'))
+  // A browser whose newContext never settles: only the fetch budget can end this call.
+  const hanging = {
+    connected: true,
+    on() {},
+    isConnected() { return this.connected },
+    async close() { this.connected = false },
+    newContext() { return new Promise(() => {}) },
+  }
+  __setBrowserTestHooks({ chromiumLaunch: async () => hanging, fetchAvailable: true })
+  applyTest({ ...TEST_CONFIG, browserEngine: 'chromium', timeoutMs: 7000, fetchTimeoutMs: 7000 })
+  const startedAt = Date.now()
+  try {
+    await assert.rejects(
+      () => runFetch('https://93.184.216.34/', 7000),
+      (e) => e.code === 'WEB_FETCH_TIMEOUT' && !/CANCEL/.test(e.code),
+    )
+    const elapsed = Date.now() - startedAt
+    assert.ok(elapsed >= 3000 && elapsed < 7000, `timed out within the fetch budget (${elapsed}ms)`)
+  } finally {
+    stub.restore()
+    __setBrowserTestHooks({})
+    applyTest(TEST_CONFIG)
+  }
 })

@@ -685,11 +685,16 @@ function searchAcceptLanguage(query) {
 
 /** Reject `promise` promptly when `signal` aborts, without relying on Playwright's own signal support. */
 function withAbort(promise, signal, reason) {
+  // Resolve the abort reason when the abort actually happens, not when this call is
+  // made: `reasonOf(signal)` is evaluated eagerly by callers and, before the first
+  // abort, yields the generic cancellation error. Using that snapshot would turn a
+  // timeout (WEB_FETCH_TIMEOUT / WEB_SEARCH_TIMEOUT) into WEB_SEARCH_CANCELLED.
   return Promise.race([
     promise,
     new Promise((resolve, reject) => {
-      if (signal.aborted) reject(reason)
-      else signal.addEventListener('abort', () => reject(reason), { once: true })
+      const onAbort = () => reject(signal.reason ?? reason)
+      if (signal.aborted) onAbort()
+      else signal.addEventListener('abort', onAbort, { once: true })
     }),
   ])
 }
