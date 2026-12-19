@@ -53,6 +53,13 @@ test('nearDuplicateTitle: boilerplate variants collapse, distinct pages do not',
   assert.equal(nearDuplicateTitle('决策树算法原理', '决策树算法实现'), false)
   // Near-identical titles with a trivial suffix do collapse.
   assert.equal(nearDuplicateTitle('天气预报 谁发明的', '天气预报 谁发明的 - CSDN博客'), true)
+  // Different numbers mean different pages (releases, years, list indices).
+  assert.equal(nearDuplicateTitle('Title 0', 'Title 1'), false)
+  assert.equal(nearDuplicateTitle('Release 1.2 notes', 'Release 1.3 notes'), false)
+  // Short Latin titles sharing a generic prefix are not duplicates.
+  assert.equal(nearDuplicateTitle('Title A', 'Title B'), false)
+  // Latin boilerplate variants still collapse on word overlap.
+  assert.equal(nearDuplicateTitle('Async iterators in Node.js guide', 'Async iterators in Node.js guide - CSDN博客'), true)
 })
 
 test('dedupeNearDuplicates folds canonical-URL and same-site near-title duplicates', () => {

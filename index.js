@@ -2496,11 +2496,30 @@ function nearDuplicateTitle(a, b) {
   if (!x || !y) return false
   const shorter = x.length <= y.length ? x : y
   const longer = x.length > y.length ? x : y
+  if (longer === shorter) return true
+  // Different numbers in the title (years, versions, part numbers, result indices)
+  // mean different pages. Boilerplate counters such as （1） were already stripped,
+  // so `Title 0` vs `Title 1` or `Release 1.2` vs `Release 1.3` stay distinct.
+  const numbers = (s) => s.match(/\d+/g) ?? []
+  const nx = numbers(x)
+  const ny = numbers(y)
+  if (nx.length !== ny.length || nx.some((n, i) => n !== ny[i])) return false
   // Coverage guard: a page titled 决策树 and one titled 决策树算法 (or
   // 决策树算法原理详解) are different pages even though the shorter string is a
   // substring. Only titles of near-equal length can be the same logical article.
   if (shorter.length < 6) return false
-  if (longer === shorter) return true
+  // Latin titles are compared by words, not character bigrams: two short generic
+  // titles (`Title A` / `Title B`) share most bigrams despite being unrelated, and
+  // a word-level comparison only collapses titles that differ by a suffix.
+  if (!/[\u3400-\u9fff]/.test(x + y)) {
+    const words = (s) => new Set(s.match(/[a-z0-9]+/g) ?? [])
+    const wx = words(x)
+    const wy = words(y)
+    let inter = 0
+    for (const w of wx) if (wy.has(w)) inter += 1
+    const union = wx.size + wy.size - inter
+    return union > 0 && inter / union >= 0.8
+  }
   // After boilerplate stripping, a few trailing characters (a copy counter, a
   // truncated suffix) are fine, but a title that is much longer is likely a
   // different article. 90% coverage keeps 「决策树算法原理」vs「决策树算法实现」
