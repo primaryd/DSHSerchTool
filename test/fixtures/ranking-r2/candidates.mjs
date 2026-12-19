@@ -169,8 +169,11 @@ export const fixture = [
     id: 'weather-gate',
     query: '天气预报',
     candidates: [
-      { url: 'https://weather.example.com/forecast', title: '天气预报', snippet: '天气预报 今天', engine: 'bing', rank: 1, label: 3, group: 'wx-fc' },
-      { url: 'https://tianqi.example.com/forecast', title: '天气预报', snippet: '天气预报 查询', engine: 'so', rank: 1, label: 2, group: 'tq-fc' },
+      // Two independent weather services: distinct registrable domains (both used to sit
+      // under example.com, which made the cross-engine same-site dedupe treat them as one
+      // publisher and drop the second forecast).
+      { url: 'https://weather.example/forecast', title: '天气预报', snippet: '天气预报 今天', engine: 'bing', rank: 1, label: 3, group: 'wx-fc' },
+      { url: 'https://tianqi.example/forecast', title: '天气预报', snippet: '天气预报 查询', engine: 'so', rank: 1, label: 2, group: 'tq-fc' },
       { url: 'https://baike.baidu.com/item/天气预报', title: '天气预报', snippet: '天气预报 百度百科', engine: 'bing', rank: 2, label: 0, group: 'baike-wx', lowValue: true },
       { url: 'https://songs.example.com/x', title: '天气预报 歌曲', snippet: '天气预报 歌曲', engine: 'so', rank: 2, label: 0, group: 'song-wx' },
     ],

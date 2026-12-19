@@ -2930,14 +2930,13 @@ function mergeRanked(primary, extra, query, limit) {
   const runs = wholeRuns(query)
   const tokens = queryTokens(query)
   const admitted = extra.filter(source => !isWordLookup(source) && onTopicSource(source, runs, tokens))
-  // Fold near-duplicates across BOTH lists: engines frequently return the same logical
-  // page under slightly different URL spellings (a `www.` variant, a tracking param,
-  // a fragment) with a near-identical title, and the second engine's copy was
-  // previously admitted without any dedupe at all. Dedupe the union while keeping the
-  // best-ranked copy (the first occurrence in primary, then in admitted).
+  // Fold near-duplicates within each list first, then fuse BOTH lists so a page two
+  // engines agree on keeps its double RRF contribution. Only after fusion are
+  // near-duplicate titles on the same site folded: that pass keeps the better-scored
+  // copy and cannot erase the cross-engine agreement signal.
   const dedupedPrimary = dedupeNearDuplicates(primary)
-  const union = dedupeNearDuplicates([...dedupedPrimary, ...admitted])
-  const entries = fuseByRrf([union, []])
+  const dedupedExtra = dedupeNearDuplicates(admitted)
+  const entries = dedupeFusedEntries(fuseByRrf([dedupedPrimary, dedupedExtra]))
   const ranked = rerank(entries, query)
   // Explicit site: constraints are computed here from the query string only — the
   // query parser is out of scope. selectDiverse uses them to keep the constrained
@@ -3028,6 +3027,27 @@ function dedupeNearDuplicates(sources) {
     if (key) seenKeys.add(key)
     if (site) seenTitlesBySite.set(site, [...(seenTitlesBySite.get(site) ?? []), title])
     kept.push(source)
+  }
+  return kept
+}
+
+/**
+ * Fold near-duplicate titles across the fused candidates (after RRF), keeping the
+ * higher-scored copy. Same-site only: two different publishers may legitimately use
+ * the same generic title (`天气预报`), while two subdomains of one site with the same
+ * near-identical title are one logical article. Canonical-URL duplicates were already
+ * collapsed by `fuseByRrf`.
+ */
+function dedupeFusedEntries(entries) {
+  const kept = []
+  const seenTitlesBySite = new Map()
+  for (const entry of entries) {
+    const site = siteOf(entry.source)
+    const title = entry.source.title ?? ''
+    const dupTitle = site && seenTitlesBySite.get(site)?.some((other) => nearDuplicateTitle(other, title))
+    if (dupTitle) continue
+    if (site) seenTitlesBySite.set(site, [...(seenTitlesBySite.get(site) ?? []), title])
+    kept.push(entry)
   }
   return kept
 }
@@ -4773,9 +4793,15 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
       //
       // The rewrite is adopted only when it is better on both counts: fewer off-topic
       // results and no loss of site diversity.
+      //
+      // `stripTimeTerms` also removes bare years (「2026 最新 AI 模型」 → 「AI 模型」), so
+      // this block covers both deictic and year-only queries. The trigger below fires when
+      // the answer is thin on topic: the combined first-round answer came back with few
+      // results, the on-topic share of what it returned is below floor, or several titles
+      // are *about* the time word itself (a dictionary page, a song).
       if (rebuilt === undefined && result !== undefined && result.sources.length > 0) {
         const rewritten = stripTimeTerms(query)
-        const strippedTerms = query.trim().split(/\s+/).filter(term => TIME_DEICTIC_TOKENS.has(term))
+        const strippedTerms = query.trim().split(/\s+/).filter(term => TIME_DEICTIC_TOKENS.has(term) || YEAR_TOKEN_RE.test(term))
         if (rewritten !== undefined && deadline - Date.now() >= MIN_FALLBACK_REMAINING_MS) {
           const topicTerms = rewritten.split(/\s+/).filter(term => term.length >= 2)
           const before = onTopicCount(result.sources, topicTerms)
@@ -4790,15 +4816,25 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
           const judged = Math.min(result.sources.length, 10)
           const onTopicFloor = Math.min(TIME_REWRITE_MAX_ON_TOPIC, Math.ceil(judged / 2))
           const drifted = result.sources.slice(0, 10).filter(source => titleIsTimeWord(source, strippedTerms)).length
-          if (before < onTopicFloor || drifted >= TIME_DRIFT_MIN_TITLES) {
+          // A bare-year query can also come back with very few results (the engine treated
+          // the year as a topic and answered with calendars). Few results + a low on-topic
+          // share is the same low-quality first round; retry without the time terms.
+          const lowCount = result.sources.length < maxResults
+            && result.sources.length <= SUPPLEMENT_BELOW_RESULTS
+          const lowOnTopic = before < onTopicFloor
+          if (lowCount || lowOnTopic || drifted >= TIME_DRIFT_MIN_TITLES) {
             try {
               const retry = await attemptSearchAny(undefined, usedEngine ?? primary, chinese, rewritten, maxResults, deadline, signal)
               if (retry.sources.length > 0) {
                 const after = onTopicCount(retry.sources, topicTerms)
                 const diversityBefore = distinctHostCount(result.sources)
                 const diversityAfter = distinctHostCount(retry.sources)
-                if (after > before && diversityAfter >= diversityBefore) {
-                  result = { ...retry, rewrittenFrom: query }
+                // Merge when the retry is at least as good: dedup + rerank below handles
+                // overlap, so even a tied retry can still improve ordering. Keep the
+                // original when the retry is clearly worse.
+                if (after >= before && after > 0 && diversityAfter >= diversityBefore) {
+                  const merged = mergeRanked([...result.sources, ...retry.sources], [], query, maxResults)
+                  result = { sources: merged, truncated: false, rewrittenFrom: query }
                   usedEngine = retry.engine ?? usedEngine
                 }
               }
