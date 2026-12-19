@@ -7,8 +7,10 @@
  * `lightpanda-search` / `lightpanda-article` providers and the optional
  * `lightpanda_search` tool, and disabling it removes them again.
  *
- * Engine selection: Chinese queries use 360 Search (www.so.com), which returns
- * relevant results for them in this environment; other queries use Bing.
+ * Engine selection: Chinese queries use 360 Search (m.so.com mobile results, which
+ * answers this host where www.so.com serves a "访问异常页面" block); other queries
+ * use Bing. Mobile 360 throttles after ~4–5 rapid queries and is then recognised
+ * as a blocked page and cooled down instead of being treated as an empty result.
  * If the primary engine fails, errors, or returns nothing, the other engine is
  * tried once within the remaining time budget.
  *
@@ -40,7 +42,9 @@ const PLAYWRIGHT_CANDIDATES = [
   '/root/DSH/playwright-tools/node_modules/playwright',
   'playwright',
 ].filter(Boolean)
-const SO_URL = 'https://www.so.com/s?q='
+const SO_URL = 'https://m.so.com/s?q='
+/** Mobile Chrome UA: m.so.com serves the `data-pcurl` result cards only to mobile UAs. */
+const SO_MOBILE_USER_AGENT = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36'
 const BAIDU_URL = 'https://www.baidu.com/s?wd='
 const PROVIDER_ID = 'lightpanda-search'
 const FETCH_PROVIDER_ID = 'lightpanda-article'
@@ -128,14 +132,15 @@ const MIN_PAGE_REMAINING_MS = 3000
 /**
  * 360 paging master switch.
  *
- * Enabled: 360 serves only 4–7 usable organic rows on page 1, so thin answers are widened
- * with `pn=2..SO_PAGES`. Verified live on 2026-12-19: `决策树 算法` page 1 had 5 usable
- * URLs, page 2 (`pn=2`) added 4 new ones with no challenge. The loop is demand-driven —
- * a page that already satisfies `maxResults` costs no extra request, and a page that adds
- * nothing new (or a rate-limit page) ends paging at once, so a burst cannot walk a healthy
- * engine into cooldown. Budget and deduplication guards stay in place.
+ * Disabled for the m.so.com mobile endpoint: page 1 already yields 5–7 organic web
+ * cards, and `pn=2` on mobile has not been verified from this host. Mobile 360
+ * throttles after ~4–5 rapid requests, so spending a second request per search would
+ * walk a healthy engine into its rate-limit page twice as fast. The paging loop and
+ * its guards stay in place for when mobile paging is re-verified. (Desktop
+ * www.so.com paging was verified earlier, but that host now serves 「访问异常页面」
+ * from this environment and is no longer used.)
  */
-const SO_PAGING_ENABLED = true
+const SO_PAGING_ENABLED = false
 /** Pages to read when 360 paging is enabled. */
 const SO_PAGES = 3
 /**
@@ -1579,7 +1584,7 @@ async function fetchEnginePageUnshared(engine, query, page, deadline, signal) {
     try {
       response = await fetch(url, {
         headers: {
-          'User-Agent': USER_AGENT,
+          'User-Agent': engine === 'so' ? SO_MOBILE_USER_AGENT : USER_AGENT,
           Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
           'Accept-Language': searchAcceptLanguage(query),
           'Accept-Encoding': 'gzip, deflate',
@@ -1829,6 +1834,35 @@ function parseBingHtml(html) {
 /** Result rows from a 360 HTML response. */
 function parseSoHtml(html) {
   const sources = []
+  // Mobile 360 (m.so.com) renders organic results as
+  //   <div class="g-card res-list ..." data-pcurl="REAL_URL">
+  //     <a class=alink href="https://m.so.com/jump?...">
+  //       <h3 class="res-title">…</h3>
+  //       <p class="g-main summary">…</p>   (or <div class="summary sumext-line-3">)
+  //     </a>
+  //   </div>
+  // `data-pcurl` is the real target; `href` is an m.so.com/jump redirector that
+  // keepSource would reject. Snippets use either the `summary` class on a <p> or
+  // a `sumext-line-3` <div>; both shapes are present in the live snapshots.
+  const cardStarts = [...html.matchAll(/<div\b[^>]*\bdata-pcurl=["']([^"']+)["'][^>]*>/gi)]
+  const cardBoundary = /<div\b[^>]*\bclass=["'][^"']*(?:\bg-card\b|\bres-list\b)[^"']*["'][^>]*>/i
+  for (let i = 0; i < cardStarts.length; i++) {
+    const start = cardStarts[i].index
+    const rest = html.slice(start + 1)
+    const nextAt = rest.search(cardBoundary)
+    const end = nextAt >= 0 ? start + 1 + nextAt : Math.min(html.length, start + 20000)
+    const block = html.slice(start, end)
+    const titleMatch = block.match(/<h3[^>]*class=["'][^"']*\bres-title\b[^"']*["'][^>]*>([\s\S]*?)<\/h3>/i)
+    if (!titleMatch) continue
+    const snippetMatch = block.match(/<p[^>]*class=["'][^"']*\bsummary\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/i)
+      ?? block.match(/<div[^>]*class=["'][^"']*\bsummary\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i)
+    const item = {
+      url: absoluteResultUrl(cardStarts[i][1], 'https://m.so.com/'),
+      title: decodeEntities(titleMatch[1]),
+      snippet: snippetMatch ? decodeEntities(snippetMatch[1]).slice(0, 300) : '',
+    }
+    if (item.url) sources.push(item)
+  }
   // 360 mixes result classes (`res-list`, `res-list referer-news-flow`) and
   // sometimes omits the first h3 span; accept any res-list block and look for
   // the title anchor anywhere inside it. `data-mdurl`/`data-url` carry the real
@@ -2078,7 +2112,12 @@ async function attemptSearchInner(chromium, engine, chinese, query, maxResults, 
     if (!response) throw makeError(`no response from ${hostname}`)
     if (response.status() >= 400) throw makeError(`HTTP ${response.status()} from ${hostname}`)
 
-    const selector = engine === 'so' ? 'li.res-list' : 'li.b_algo'
+    const selector = engine === 'so' ? 'li.res-list, div.res-list[data-pcurl]' : 'li.b_algo'
+    // 360's mobile block page says 「访问异常出错」/「访问异常页面」, which is not in the
+    // generic CHALLENGE_BODY patterns; include the 360-specific markers for `so`.
+    const challengePattern = engine === 'so'
+      ? `${CHALLENGE_BODY.source}|${SO_BLOCKED_PAGE.source}`
+      : CHALLENGE_BODY.source
     // Detect a bot challenge before waiting out the whole budget: a throttled engine
     // answers instantly with an interstitial, so falling back early keeps searches fast.
     // The interstitial can arrive after DOMContentLoaded, so poll for a short, fixed
@@ -2101,7 +2140,7 @@ async function attemptSearchInner(chromium, engine, chinese, query, maxResults, 
           if (document.querySelector('#captcha, .captcha, .verify, #challenge-form, .geetest')) return true
           const head = (document.body?.innerText ?? '').slice(0, 500)
           return new RegExp(patterns).test(document.title + ' ' + head)
-        }, CHALLENGE_BODY.source, { timeout: opTimeout(), polling: 200 })
+        }, challengePattern, { timeout: opTimeout(), polling: 200 })
           .then(() => 'challenge')
           .catch(() => 'missing'),
       ]), signal, reasonOf(signal)).catch(() => 'missing')
@@ -2113,7 +2152,7 @@ async function attemptSearchInner(chromium, engine, chinese, query, maxResults, 
       await withAbort(
         page.waitForFunction((sel) => {
           const rows = Array.from(document.querySelectorAll(sel))
-          return rows.some(row => (row.querySelector('h2 a, .res-title a, h3 a')?.textContent ?? '').trim().length > 0)
+          return rows.some(row => (row.querySelector('h2 a, .res-title, h3 a')?.textContent ?? '').trim().length > 0)
         }, selector, { timeout: opTimeout() }),
         signal, reasonOf(signal),
       )
@@ -2126,7 +2165,7 @@ async function attemptSearchInner(chromium, engine, chinese, query, maxResults, 
         if (document.querySelector('#captcha, .captcha, .verify, #challenge-form, .geetest')) return true
         const head = (document.body?.innerText ?? '').slice(0, 500)
         return new RegExp(patterns).test(document.title + ' ' + head)
-      }, CHALLENGE_BODY.source).catch(() => false)
+      }, challengePattern).catch(() => false)
       if (blocked) {
         engineBlockedUntil.set(engine, Date.now() + ENGINE_COOLDOWN_MS)
         throw makeError(`${engine} served a bot challenge on ${hostname}; skipped for 10 minutes`, 'WEB_SEARCH_BLOCKED')
@@ -2162,9 +2201,9 @@ async function attemptSearchInner(chromium, engine, chinese, query, maxResults, 
         let link, title, snippet
         if (eng === 'so') {
           const a = el.querySelector('.res-title a, h3 a') ?? el.querySelector('a[href^="http"]')
-          link = a?.getAttribute('data-mdurl') ?? a?.href ?? ''
-          title = text(a) || text(el.querySelector('h3'))
-          snippet = text(el.querySelector('.res-list-summary, .res-desc, .res-rich, .res-summary')) || text(el).slice(0, 200)
+          link = el.getAttribute('data-pcurl') ?? a?.getAttribute('data-mdurl') ?? a?.href ?? ''
+          title = text(el.querySelector('.res-title, h3')) || text(a)
+          snippet = text(el.querySelector('.summary, .res-list-summary, .res-desc, .res-rich, .res-summary')) || text(el).slice(0, 200)
         } else {
           const a = el.querySelector('h2 a')
           link = a?.href ?? ''

@@ -166,22 +166,22 @@ test('fetchEnginePage sends the index-matched Accept-Language header', async () 
   }
 })
 
-test('360 paging fetches page 2 when page 1 is thin and merges its unique results', async () => {
+test('360 uses the m.so.com mobile endpoint with a single request per search', async () => {
   const page1Url = 'https://blog.csdn.net/a/article/details/1'
-  const page2Url = 'https://www.cnblogs.com/b/p/2.html'
-  const makePage = (url, title, snippet) => `<li class="res-list"><h3><a href="https://www.so.com/link?u=x" data-mdurl="${url}">${title}</a></h3><span class="res-list-summary">${snippet}</span></li>`
-  const stub = stubFetch((url) => {
-    if (url.includes('&pn=2')) return `<ul class="res-list">${makePage(page2Url, '决策树原理', '来自第二页。')}</ul>`
-    // Page 1 deliberately has a single result — below the 4-result threshold.
-    return `<ul class="res-list">${makePage(page1Url, '决策树算法详解', '来自第一页。')}</ul>`
-  })
+  const html = `<div class="g-card res-list" data-pcurl="${page1Url}"><a class=alink href="https://m.so.com/jump?u=x"><h3 class="res-title">决策树算法详解</h3><p class="g-main summary">来自第一页。</p></a></div>`
+  const stub = stubFetch(() => html)
   const before = engineBlockedUntil.get('so')
   try {
     const results = await attemptSearchHttp('so', uniqueCnQuery(), 8, Date.now() + 8000)
-    assert.ok(stub.calls.some(c => c.url.includes('&pn=2')), 'page 2 requested when page 1 is thin')
-    const urls = results.sources.map(r => r.url)
-    assert.ok(urls.includes(page1Url))
-    assert.ok(urls.includes(page2Url), 'page 2 result merged')
+    // Paging is disabled for the mobile endpoint: one request, mobile UA, parsed mobile card.
+    assert.equal(stub.calls.length, 1, 'mobile 360 answers with one request')
+    assert.match(stub.calls[0].url, /^https:\/\/m\.so\.com\/s\?q=/)
+    assert.ok(!stub.calls[0].url.includes('&pn='), 'no page-2 request for the mobile endpoint')
+    assert.match(stub.calls[0].init.headers['User-Agent'], /Mobile/)
+    assert.equal(results.sources.length, 1)
+    assert.equal(results.sources[0].url, page1Url)
+    assert.equal(results.sources[0].title, '决策树算法详解')
+    assert.equal(results.sources[0].snippet, '来自第一页。')
   } finally {
     stub.restore()
     if (before === undefined) engineBlockedUntil.delete('so')
