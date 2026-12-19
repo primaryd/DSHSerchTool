@@ -3272,3 +3272,23 @@ export function apply(ctx, config = {}) {
     void shutdownBrowser()
   })
 }
+
+// Test-facing exports: the plugin contract is still `apply`/`inject`; everything
+// below is exported so the test suite can exercise internals without network or
+// browser access. Keep these names stable.
+export {
+  makeError, cancelledError, blockHost, validateFetchUrl, fetchRedirectSafe, isChineseQuery,
+  isPureChineseQuery, withAbort, reasonOf, isSoBlockedHtml,
+  normalizedQueryKey, readPageCache, writePageCache, clearPageCache,
+  decodeEntities, isEngineInternal, keepSource, parseBingHtml, parseSoHtml, parseBaiduHtml,
+  queryTokens, relevanceScore, degradedRetryQuery, stripTimeTerms, keepRelevant, mergeSupplement,
+  wholeRuns, onTopicSource, foldSeparators, fuseByRrf, bm25Tokens, bm25Scores, rerank, selectDiverse,
+  mergeRanked, isWordLookup, splitQueryTerms, normalizeWeatherQuery, isNoiseSource, titleIsTimeWord,
+  onTopicCount, noiseCount, distinctHostCount, mergeTermResults, hostOf, siteOf,
+  extractArticleHttp, stripTags, decodeFetchEntities, anchorShare, isJunkBlock,
+  searchTermLists, runTermSearch, attemptSearchHttp, fetchEnginePage, runSearch, runFetch,
+  attemptSearchAny, acquireSlot, releaseSlot, engineBlockedUntil, engineProbing,
+  DEFAULT_TIMEOUT_MS, MAX_TERMS, RRF_K, BM25_K1, BM25_B, RRF_WEIGHT, BM25_WEIGHT,
+  DEGRADED_RELEVANCE, SUPPLEMENT_BELOW_RESULTS, PAGE_CACHE_TTL_MS, ARTICLE_CACHE_TTL_MS,
+  HTTP_FETCH_MIN_PROSE_CHARS, MAX_CONTENT_CHARS, MIN_FALLBACK_REMAINING_MS,
+}
