@@ -2740,11 +2740,12 @@ function bareYearOf(source) {
  */
 function freshnessOf(source, now = Date.now()) {
   const text = `${source?.title ?? ''} ${source?.snippet ?? ''} ${source?.url ?? ''}`
-  // The bare-year match only fires when the year is not followed by a month/day, so it is
-  // already year-only; the relative-date check keeps `2026 3天前` on the exact path.
-  const yearOnly = /^\d{4}$/.test(text.match(/\b(20[2-9]\d)(?=\D|$)/)?.[1] ?? '')
+  // Year granularity applies only when the text names a year and nothing finer. A bare
+  // `2026` is current all year, but `2025年12月18日` must be judged on its day: the bare-year
+  // regex would match the `2025` of a full date too, since `年` satisfies its lookahead.
+  const hasFullDate = /\b20\d{2}[-年/.]\d{1,2}[-月/.]\d{1,2}/.test(text)
   const hasRelativeDate = /(\d{1,4})\s*(天|小时|分钟)前/.test(text)
-  if (yearOnly && !hasRelativeDate) {
+  if (!hasFullDate && !hasRelativeDate && bareYearOf(source) !== undefined) {
     const age = new Date(now).getUTCFullYear() - bareYearOf(source)
     return age <= 0 ? 1 : Math.max(0, 1 - age / 2)
   }
@@ -5387,6 +5388,7 @@ export {
   onTopicCount, noiseCount, distinctHostCount, mergeTermResults, hostOf, siteOf,
   canonicalUrl, dedupeNearDuplicates, nearDuplicateTitle,
   isRecencyQuery, extractResultDate, freshnessOf, bareYearOf,
+  LOW_VALUE_HOST_FACTOR, BLEND_SMOOTH, FRESHNESS_FLOOR,
   extractArticleHttp, stripTags, decodeFetchEntities, anchorShare, isJunkBlock,
   stripJunkContainers, stripContainer, hasJunkClass, pickProseContainer, hasSentence, extractMetaDescription,
   classifyBrowserError, browserNavigationUrls, validateNavigationUrls, classifyContentType,
