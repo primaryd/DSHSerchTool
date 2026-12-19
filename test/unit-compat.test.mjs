@@ -27,7 +27,12 @@ import {
   DEFAULT_FETCH_TIMEOUT_MS,
   DEFAULT_MAX_CONCURRENCY,
   DEFAULT_IDLE_MS,
+  setDnsResolverForTests,
 } from '../index.js'
+
+// Hermetic DNS: the article fetch path resolves the host via `assertHostResolvesPublic`.
+// Pin a fake public resolver so mocked-fetch tests never depend on real DNS availability.
+setDnsResolverForTests(async () => [{ address: '93.184.216.34', family: 4 }])
 
 /** A minimal Cordis context so `apply` can register providers without a running Host. */
 function testCtx() {

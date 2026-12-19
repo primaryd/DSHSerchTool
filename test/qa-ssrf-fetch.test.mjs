@@ -11,7 +11,21 @@ import { createHarness, stubFetch, htmlResponse, textResponse } from './helpers.
 import {
   validateFetchUrl, fetchRedirectSafe, extractArticleHttp,
   isSoBlockedHtml, PAGE_CACHE_TTL_MS, MAX_CONTENT_CHARS,
+  setDnsResolverForTests,
 } from '../index.js'
+
+// Hermetic DNS: `fetchRedirectSafe` resolves every hop through `assertHostResolvesPublic`
+// before calling fetch. Pin a fake public resolver so the suite never touches the network
+// (and never fails in a sandbox without DNS, e.g. `unshare -n` / CI without resolvers).
+setDnsResolverForTests(async (host) => {
+  const ip = { 'example.com': '93.184.216.34', 'public.example': '93.184.216.34' }[host]
+  if (!ip) {
+    const error = new Error(`getaddrinfo ENOTFOUND ${host}`)
+    error.code = 'ENOTFOUND'
+    throw error
+  }
+  return [{ address: ip, family: 4 }]
+})
 
 // ---------------------------------------------------------------------------
 // blockHost / validateFetchUrl table

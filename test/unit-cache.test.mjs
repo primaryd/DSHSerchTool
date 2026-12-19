@@ -26,10 +26,25 @@ let importSeq = 0
 /** A fresh copy of the plugin module (fresh module-level caches and slots). */
 async function freshModule() {
   importSeq += 1
-  return import(`../index.js?instance=${importSeq}`)
+  const mod = await import(`../index.js?instance=${importSeq}`)
+  // Hermetic DNS: the fetch path resolves the host through `assertHostResolvesPublic`
+  // before calling fetch. Every `?instance=` copy has its own resolver slot, so pin a
+  // fake public resolver per copy — offline-only and independent of sandbox DNS.
+  mod.setDnsResolverForTests(async () => [{ address: '93.184.216.34', family: 4 }])
+  return mod
 }
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+
+/**
+ * `node:sqlite` (used by the persistence layer) exists only from Node 22.5. On older
+ * runtimes the plugin degrades to the in-process hot layer, so tests that assert
+ * database-backed behaviour are skipped rather than failed — see docs/r3-qa.md.
+ */
+const SQLITE_AVAILABLE = await import('node:sqlite').then(() => true, () => false)
+const sqliteSkip = SQLITE_AVAILABLE
+  ? false
+  : 'requires node:sqlite (Node 22.5+); persistence layer degrades to memory on this runtime'
 
 /** A minimal Bing-shaped result page the parser understands. */
 function bingPage(rows = 2, tag = 'a') {
@@ -122,7 +137,7 @@ test('an expired page is not served from the hot layer', async () => {
   }
 })
 
-test('the hot layer evicts the least recently used entry', async () => {
+test('the hot layer evicts the least recently used entry', { skip: sqliteSkip }, async () => {
   const mod = await freshModule()
   mod.clearPageCache()
   const source = [{ url: 'https://example.org/z', title: 'Z', snippet: '' }]
@@ -142,7 +157,7 @@ test('the hot layer evicts the least recently used entry', async () => {
   }
 })
 
-test('clearPageCache empties the hot layer', async () => {
+test('clearPageCache empties the hot layer', { skip: sqliteSkip }, async () => {
   const mod = await freshModule()
   const source = [{ url: 'https://example.org/c', title: 'C', snippet: '' }]
   mod.writePageCache('clear-key', source, Date.now() + 60000)
@@ -399,7 +414,7 @@ test('an aborted waiter leaves the queue and later slots still flow', async () =
   assert.ok(Date.now() - t < 100, 'slot available after the aborted waiter left')
 })
 
-test('the database file is created on the configured path', async () => {
+test('the database file is created on the configured path', { skip: sqliteSkip }, async () => {
   await freshModule()
   const mod = await freshModule()
   mod.writePageCache('db-path-key', [{ url: 'https://example.org/db', title: 'DB', snippet: '' }], Date.now() + 60000)
