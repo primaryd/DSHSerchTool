@@ -39,9 +39,6 @@ const PLAYWRIGHT_CANDIDATES = [
   '/root/DSH/playwright-tools/node_modules/playwright',
   'playwright',
 ].filter(Boolean)
-// `count` returns a full result page, `ensearch=0` keeps the Chinese index (the
-// English one returns machine-translated duplicates for Chinese queries).
-const BING_URL = 'https://cn.bing.com/search?ensearch=0&count=20&q='
 const SO_URL = 'https://www.so.com/s?q='
 const BAIDU_URL = 'https://www.baidu.com/s?wd='
 const PROVIDER_ID = 'lightpanda-search'
@@ -106,22 +103,14 @@ const MIN_PAGE_REMAINING_MS = 3000
 /**
  * 360 paging master switch.
  *
- * The paging path is written and reviewed, but it has never run against a healthy 360 from
- * this host: the IP was rate-limited (访问异常页面) throughout the session in which it was
- * built. Turning it on is therefore a deliberate experiment, not a default.
- *
- * Disabled means the loop below runs page 1 only, which is exactly the single-page
- * behaviour every earlier version had — zero regression risk. Enabling it is a one-constant
- * change; the serial fetch, URL de-duplication, "stop when a page adds nothing" and budget
- * guard all stay in place either way.
- *
- * To verify: set this to true, run ONE Chinese query (e.g. 决策树 算法), and check that the
- * count rises from the usual 3–7 and that new hosts appear that page 1 did not have. If it
- * returns duplicates, `pn` is not honoured; if it trips a challenge, set this back to false
- * and record what happened in docs/DETAIL.md. Do not run a second query immediately —
- * space checks at least 10 minutes apart, because a burst is what rate-limits this IP.
+ * Enabled: 360 serves only 4–7 usable organic rows on page 1, so thin answers are widened
+ * with `pn=2..SO_PAGES`. Verified live on 2026-12-19: `决策树 算法` page 1 had 5 usable
+ * URLs, page 2 (`pn=2`) added 4 new ones with no challenge. The loop is demand-driven —
+ * a page that already satisfies `maxResults` costs no extra request, and a page that adds
+ * nothing new (or a rate-limit page) ends paging at once, so a burst cannot walk a healthy
+ * engine into cooldown. Budget and deduplication guards stay in place.
  */
-const SO_PAGING_ENABLED = false
+const SO_PAGING_ENABLED = true
 /** Pages to read when 360 paging is enabled. */
 const SO_PAGES = 3
 /**
@@ -309,6 +298,55 @@ function isChineseQuery(query) {
 /** Chinese query with no Latin/digit anchor word (those go out whole). */
 function isPureChineseQuery(query) {
   return !/[A-Za-z0-9]/.test(query)
+}
+
+/**
+ * Pick the Bing index switch for a query.
+ *
+ * `ensearch=0` is the Chinese index; `ensearch=1` is the international index.
+ * Measured from this host (2026-12-19): a longer English query such as
+ * `Node.js sqlite DatabaseSync example` returned 8/8 Chinese generic titles
+ * under `ensearch=0` and only 1–3 under `ensearch=1`, with nodejs.org, npm docs
+ * and W3Schools surfacing. Chinese queries are the opposite: `ensearch=1`
+ * answered 决策树 算法 with irrelevant Japanese movie pages while `ensearch=0`
+ * stayed on topic.
+ *
+ * Short English queries (≤ 3 words) are the exception: the Chinese index's
+ * English corpus was measurably stronger for `machine learning tutorial`
+ * (8/8 good English results under `ensearch=0` vs dictionary pages under
+ * `ensearch=1`). Keep those on the Chinese index; longer English queries and
+ * mixed queries (Latin + Han) go to the international index.
+ */
+function bingEnsearch(query) {
+  if (isChineseQuery(query)) {
+    // Pure Chinese stays on the Chinese index; mixed (Latin + Han) goes international.
+    return isPureChineseQuery(query) ? '0' : '1'
+  }
+  const words = query.trim().split(/\s+/).filter(Boolean)
+  return words.length <= 3 ? '0' : '1'
+}
+
+/**
+ * Build a Bing search URL for a query, selecting the index by query language.
+ * Chinese queries keep `cn.bing.com` with the Chinese index; all others use the
+ * international index (`ensearch=1`). `page` is 1-based, advancing by `first`.
+ */
+function bingSearchUrl(query, page = 1) {
+  const encoded = encodeURIComponent(query)
+  const first = page > 1 ? `&first=${(page - 1) * 10 + 1}` : ''
+  return `https://cn.bing.com/search?ensearch=${bingEnsearch(query)}&count=20&q=${encoded}${first}`
+}
+
+/**
+ * HTTP `Accept-Language` matching the engine/index selected for the query.
+ * A Chinese-index request advertises Chinese first; an international-index
+ * request advertises English first (the index switch alone is not enough —
+ * a mismatched header makes Bing serve translated titles into either index).
+ */
+function searchAcceptLanguage(query) {
+  return isChineseQuery(query) && isPureChineseQuery(query)
+    ? 'zh-CN,zh;q=0.9,en;q=0.8'
+    : 'en-US,en;q=0.9,zh-CN;q=0.8'
 }
 
 /** Reject `promise` promptly when `signal` aborts, without relying on Playwright's own signal support. */
@@ -917,7 +955,7 @@ async function fetchEnginePage(engine, query, page, deadline, signal) {
     ? `${SO_URL}${encoded}${page > 1 ? `&pn=${page}` : ''}`
     : engine === 'baidu'
       ? `${BAIDU_URL}${encoded}${page > 1 ? `&pn=${page}` : ''}`
-      : `${BING_URL}${encoded}${page > 1 ? `&first=${(page - 1) * 10 + 1}` : ''}`
+      : bingSearchUrl(query, page)
 
   // Keyed per engine, normalised query and page: page 2 of a query is a different entry
   // from page 1, so a paged search benefits from the cache exactly as a single page does.
@@ -944,7 +982,7 @@ async function fetchEnginePage(engine, query, page, deadline, signal) {
         headers: {
           'User-Agent': USER_AGENT,
           Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+          'Accept-Language': searchAcceptLanguage(query),
           'Accept-Encoding': 'gzip, deflate',
         },
         redirect: 'follow',
@@ -1005,10 +1043,61 @@ function decodeEntities(text) {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
+    .replace(/&#x([0-9a-f]+);/gi, (full, hex) => {
+      try {
+        const cp = Number.parseInt(hex, 16)
+        if (!Number.isFinite(cp) || cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return full
+        return String.fromCodePoint(cp)
+      } catch { return full }
+    })
+    .replace(/&#(\d+);/g, (full, dec) => {
+      try {
+        const cp = Number(dec)
+        if (!Number.isFinite(cp) || cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return full
+        return String.fromCodePoint(cp)
+      } catch { return full }
+    })
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+/**
+ * Unwrap the `www.bing.com/ck/a?...&u=a1<base64>` redirector that Bing emits for
+ * nearly every organic result on the international index. Without this, citeable
+ * results point at a Bing interstitial instead of the article. The `a1` prefix
+ * is followed by standard (URL-safe) base64 of the destination URL.
+ */
+function unwrapBingRedirect(rawUrl) {
+  if (!/^https?:\/\/(?:www\.)?bing\.com\/ck\/a\?/i.test(rawUrl)) return rawUrl
+  try {
+    const u = new URL(rawUrl)
+    const encoded = u.searchParams.get('u')
+    if (!encoded || !/^a1[A-Za-z0-9_-]+$/.test(encoded)) return rawUrl
+    const base64 = encoded.slice(2).replace(/-/g, '+').replace(/_/g, '/')
+    const decoded = Buffer.from(base64, 'base64').toString('utf8')
+    return /^https?:\/\//i.test(decoded) ? decoded : rawUrl
+  } catch {
+    return rawUrl
+  }
+}
+
+/**
+ * Canonical URL key for de-duplication: canonical hosts, drop fragments and
+ * common tracking parameters, so the same article from two pages (or with a
+ * `utm_*` suffix) occupies one result slot rather than two.
+ */
+function canonicalUrlKey(rawUrl) {
+  try {
+    const u = new URL(rawUrl)
+    u.hash = ''
+    u.hostname = u.hostname.toLowerCase()
+    for (const key of [...u.searchParams.keys()]) {
+      if (/^(utm_|fbclid$|gclid$|msclkid$|igshid$|spm$|_ga$|ref$)/i.test(key)) u.searchParams.delete(key)
+    }
+    return u.toString()
+  } catch {
+    return String(rawUrl)
+  }
 }
 
 /** Engine-internal links (aggregators, redirect interstitials) are not citeable. */
@@ -1020,12 +1109,16 @@ function decodeEntities(text) {
  * gate only recognised `so.com`, `360kan.com` and `360.cn`, so `ranks.hao.360.com`
  * (under `360.com`) slipped through on 4 of 8 sampled queries and consumed a result
  * slot that 360 only had 4–7 of to begin with. Any `*.360.com` / `*.360.cn` /
- * `*.so.com` host is treated as internal, as are the 360kan verticals.
+ * `*.so.com` host is treated as internal, as are the 360kan verticals. Bing's own
+ * click/redirect hosts (`bing.com/aclick`, `bing.com/ck/a`) are ads or interstitials
+ * and are likewise not citeable.
  */
 function isEngineInternal(itemUrl) {
   try {
     const parsed = new URL(itemUrl)
     const host = parsed.hostname
+    // Bing ads and interstitials live on bing.com itself; 360 lives on so/360 hosts.
+    if (host === 'bing.com' || host.endsWith('.bing.com')) return true
     const onEngine = host === 'so.com' || host.endsWith('.so.com')
       || host === '360kan.com' || host.endsWith('.360kan.com')
       || host === '360.com' || host.endsWith('.360.com')
@@ -1043,7 +1136,10 @@ function isEngineInternal(itemUrl) {
 function keepSource(item) {
   if (!item.url.startsWith('http') || isEngineInternal(item.url) || !item.title) return false
   const title = item.title
-  if (/[{};]\s*[a-z-]+\s*:/.test(title) || /^[\d.]+$/.test(title)) return false
+  if (/[{};]\s*[a-z-]+\s*:/.test(title)) return false
+  // Bare numbers are noise; short alphanumeric model/version names such as
+  // "GPT-4o", "Node 22" or "Python 3.15" are legitimate and must not be dropped.
+  if (/^[\d.]+$/.test(title)) return false
   if (!/[\p{L}\p{Script=Han}]/u.test(title)) return false
   return title.length <= 200
 }
@@ -1051,13 +1147,13 @@ function keepSource(item) {
 /** Result rows from a Bing HTML response. */
 function parseBingHtml(html) {
   const sources = []
-  for (const block of html.split(/<li class="b_algo"/i).slice(1)) {
+  for (const block of html.split(/<li[^>]*class="[^"]*\bb_algo\b[^"]*"[^>]*>/i).slice(1)) {
     const heading = block.match(/<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i)
     if (!heading) continue
     const snippetMatch = block.match(/<p[^>]*class="[^"]*b_lineclamp[^"]*"[^>]*>([\s\S]*?)<\/p>/i)
       ?? block.match(/<p[^>]*>([\s\S]*?)<\/p>/i)
     const item = {
-      url: heading[1].replace(/&amp;/g, '&'),
+      url: unwrapBingRedirect(heading[1].replace(/&amp;/g, '&')),
       title: decodeEntities(heading[2]),
       snippet: snippetMatch ? decodeEntities(snippetMatch[1]).slice(0, 300) : '',
     }
@@ -1065,19 +1161,26 @@ function parseBingHtml(html) {
   }
   // Bing repeats a row inside carousels; the first occurrence is the canonical one.
   const seen = new Set()
-  return sources.filter((item) => (seen.has(item.url) ? false : seen.add(item.url)))
+  return sources.filter((item) => {
+    const key = canonicalUrlKey(item.url)
+    return seen.has(key) ? false : (seen.add(key), true)
+  })
 }
 
 /** Result rows from a 360 HTML response. */
 function parseSoHtml(html) {
   const sources = []
-  for (const block of html.split(/<li class="res-list"/i).slice(1)) {
+  for (const block of html.split(/<li[^>]*class="[^"]*\bres-list\b[^"]*"[^>]*>/i).slice(1)) {
     const anchor = block.match(/<h3[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i)
       ?? block.match(/<a[^>]*class="[^"]*res-title[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i)
     if (!anchor) continue
     // 360 keeps the real target in data-mdurl; href is a redirector.
     const mdurl = block.match(/data-mdurl="([^"]+)"/i)
-    const snippetMatch = block.match(/<(?:p|div)[^>]*class="[^"]*res-(?:desc|rich|summary)[^"]*"[^>]*>([\s\S]*?)<\/(?:p|div)>/i)
+    // Live HTML (2026-12-19): summaries are `<span class="res-list-summary" data-result-summary>`,
+    // not the `p.res-desc` the original parser looked for — that mismatch is why the
+    // 决策树 算法 query returned 4 sources with 0 snippets. Keep the older shape as a fallback.
+    const snippetMatch = block.match(/<span[^>]*class="[^"]*\bres-list-summary\b[^"]*"[^>]*>([\s\S]*?)<\/span>/i)
+      ?? block.match(/<(?:p|div|span)[^>]*class="[^"]*res-(?:desc|rich|summary)[^"]*"[^>]*>([\s\S]*?)<\/(?:p|div|span)>/i)
     const item = {
       url: (mdurl ? mdurl[1] : anchor[1]).replace(/&amp;/g, '&'),
       title: decodeEntities(anchor[2]),
@@ -1086,7 +1189,10 @@ function parseSoHtml(html) {
     if (keepSource(item)) sources.push(item)
   }
   const seen = new Set()
-  return sources.filter((item) => (seen.has(item.url) ? false : seen.add(item.url)))
+  return sources.filter((item) => {
+    const key = canonicalUrlKey(item.url)
+    return seen.has(key) ? false : (seen.add(key), true)
+  })
 }
 
 /**
@@ -1119,7 +1225,10 @@ function parseBaiduHtml(html) {
     if (keepSource(item)) sources.push(item)
   }
   const seen = new Set()
-  return sources.filter((item) => (seen.has(item.url) ? false : seen.add(item.url)))
+  return sources.filter((item) => {
+    const key = canonicalUrlKey(item.url)
+    return seen.has(key) ? false : (seen.add(key), true)
+  })
 }
 
 /** Run one query against one engine in a fresh incognito context. */
@@ -1265,7 +1374,9 @@ async function attemptSearchInner(chromium, engine, chinese, query, maxResults, 
   const opTimeout = () => Math.max(1000, Math.min(MAX_OP_TIMEOUT_MS, deadline - Date.now()))
   // Script/style origins are not needed to read text; blocking them makes navigation
   // materially faster, which matters because a slow page is the main failure mode.
-  const url = (engine === 'so' ? SO_URL : BING_URL) + encodeURIComponent(query)
+  const url = engine === 'so'
+    ? SO_URL + encodeURIComponent(query)
+    : bingSearchUrl(query)
   const hostname = new URL(url).hostname
 
   const context = await withAbort(browser.newContext({
@@ -1277,7 +1388,7 @@ async function attemptSearchInner(chromium, engine, chinese, query, maxResults, 
     viewport: { width: 1920, height: 1080 },
     screen: { width: 1920, height: 1080 },
     extraHTTPHeaders: {
-      'Accept-Language': chinese ? 'zh-CN,zh;q=0.9,en;q=0.8' : 'en-US,en;q=0.9,zh-CN;q=0.8',
+      'Accept-Language': searchAcceptLanguage(query),
     },
   }), signal, reasonOf(signal))
   try {
@@ -1364,6 +1475,8 @@ async function attemptSearchInner(chromium, engine, chinese, query, maxResults, 
         try {
           const u = new URL(itemUrl)
           const host = u.hostname
+          // Bing ads/redirectors and 360-owned verticals are not citeable articles.
+          if (host === 'bing.com' || host.endsWith('.bing.com')) return true
           // Mirrors isEngineInternal: any engine-owned host is internal, not just the
           // navigational paths, because 360 blends its own verticals (360文库, 360图片)
           // into the organic list.
@@ -1384,12 +1497,25 @@ async function attemptSearchInner(chromium, engine, chinese, query, maxResults, 
           const a = el.querySelector('.res-title a, h3 a') ?? el.querySelector('a[href^="http"]')
           link = a?.getAttribute('data-mdurl') ?? a?.href ?? ''
           title = text(a) || text(el.querySelector('h3'))
-          snippet = text(el.querySelector('.res-desc, .res-rich, .res-summary')) || text(el).slice(0, 200)
+          snippet = text(el.querySelector('.res-list-summary, .res-desc, .res-rich, .res-summary')) || text(el).slice(0, 200)
         } else {
           const a = el.querySelector('h2 a')
           link = a?.href ?? ''
           title = text(el.querySelector('h2'))
           snippet = text(el.querySelector('.b_caption p, .b_lineclamp2, .b_lineclamp3, .b_lineclamp4'))
+        }
+        // Bing's international index wraps every organic href in a `ck/a?u=a1<base64>`
+        // redirector. Decode it in the browser path too, so HTTP and browser fallback
+        // return citeable URLs for the same query.
+        if (eng !== 'so' && /^https?:\/\/(?:www\.)?bing\.com\/ck\/a\?/i.test(link)) {
+          try {
+            const u = new URL(link)
+            const encoded = u.searchParams.get('u')
+            if (encoded && /^a1[A-Za-z0-9_-]+$/.test(encoded)) {
+              const decoded = atob(encoded.slice(2).replace(/-/g, '+').replace(/_/g, '/'))
+              if (/^https?:\/\//i.test(decoded)) link = decoded
+            }
+          } catch {}
         }
         return { url: link, title, snippet }
       }).filter(item => {
@@ -3288,6 +3414,7 @@ export {
   extractArticleHttp, stripTags, decodeFetchEntities, anchorShare, isJunkBlock,
   searchTermLists, runTermSearch, attemptSearchHttp, fetchEnginePage, runSearch, runFetch,
   attemptSearchAny, acquireSlot, releaseSlot, engineBlockedUntil, engineProbing,
+  bingEnsearch, bingSearchUrl, searchAcceptLanguage, unwrapBingRedirect, canonicalUrlKey,
   DEFAULT_TIMEOUT_MS, MAX_TERMS, RRF_K, BM25_K1, BM25_B, RRF_WEIGHT, BM25_WEIGHT,
   DEGRADED_RELEVANCE, SUPPLEMENT_BELOW_RESULTS, PAGE_CACHE_TTL_MS, ARTICLE_CACHE_TTL_MS,
   HTTP_FETCH_MIN_PROSE_CHARS, MAX_CONTENT_CHARS, MIN_FALLBACK_REMAINING_MS,
