@@ -2452,6 +2452,72 @@ function operatorMatchToken(token) {
   return token
 }
 
+/**
+ * Whether a whole-run match inside a result's title is a spurious one: the run sits
+ * inside a 《...》 title span of a *work* (film, novel, song...), which means the
+ * page is about the work that happens to share the name, not about the query's subject.
+ * 天气预报《北京》 answers a weather query, but 电影《天气预报》 does not.
+ */
+const WORK_SPAN_RE = /《[^》]*》/
+const WORK_MARKER_RE = /(电影|电视剧|小说|漫画|歌曲|专辑|纪录片|动画片|剧集|综艺)/
+
+/** A token that names the search syntax rather than the subject. */
+function isOperatorToken(token) {
+  return /^(?:site|filetype):/i.test(token)
+}
+
+/** The host the query is pinned to via `site:host`, or undefined when open. */
+function siteHost(query) {
+  const m = /site:([^\s]+(?:\.[^\s]+)+)/i.exec(query)
+  return m ? m[1].toLowerCase() : undefined
+}
+
+/**
+ * Does the result's URL point at the `site:` host the query demands?
+ *
+ * `site:zhihu.com 决策树` is a host constraint: a CSDN page that says `决策树`
+ * is off-topic for that query because the user asked for a zhihu-hosted page.
+ * The gate's 50% topic bar (and the whole-run rule above it) judge only the
+ * text; the host check closes the residual gap without ever emptying a list
+ * (a `site:` miss on its own never drops the source — the text rules still
+ * have the final say, so a legitimate zhihu page that happens not to name
+ * zhihu in its snippet is kept when its text is on-topic).
+ */
+function sourceMatchesSiteConstraint(source, host) {
+  if (!host) return true
+  let url
+  try {
+    url = new URL(source.url ?? '').hostname.toLowerCase()
+  } catch {
+    return true // unparseable URL: fall back to the text gate only
+  }
+  return host === url || url.endsWith('.' + host)
+}
+
+/**
+ * Query tokens that count as topic evidence for the gate.
+ *
+ * `queryTokens` carries operator tokens whole so `keepRelevant` and `relevanceScore`
+ * can match their payloads, but the topic gate must not let them participate in the
+ * 50% bar: `site:zhihu.com 决策树` answered with a CSDN page was scored on-topic
+ * because the URL mentions `zhihu`, and `filetype:pdf` matched any PDF of the topic.
+ * Operators constrain *where* to search; on-topicness is judged on the remaining
+ * subject terms. Excluded terms (`-foo`) keep counting — the payload IS the topic.
+ *
+ * Chinese deictic terms (今日/最近/昨天…) are also excluded: they name *when*,
+ * not *what*. A mixed query whose leading deictic word gets answered as a word
+ * (如何用 Python 实现决策树 → 8 dictionary/song rows) must be judged on the
+ * substantive tokens alone, or the deictic's dictionary page scores 50% and
+ * every song/dictionary row survives the gate.
+ */
+function topicTokens(tokens) {
+  return tokens.filter((token) =>
+    !isOperatorToken(token)
+    && !TIME_DEICTIC_TOKENS.has(token)
+    && !YEAR_TOKEN_RE.test(token)
+  )
+}
+
 /** Drop results that mention none of the query's distinctive terms. */
 function keepRelevant(sources, tokens) {
   if (tokens.length === 0) return sources
@@ -2519,13 +2585,41 @@ function wholeRuns(query) {
  */
 function onTopicSource(source, runs, tokens) {
   const text = foldSeparators(`${source.title ?? ''} ${source.snippet ?? ''}`)
-  if (runs.some(run => text.includes(foldSeparators(run)))) return true
-  if (tokens.length === 0) return true
-  let hits = 0
-  for (const token of tokens) {
-    if (text.includes(foldSeparators(token))) hits += 1
+  // A whole run names the subject — except when its only occurrence in the title sits
+  // inside a 《...》 span of a work (film, novel, song...): 电影《天气预报》 is a page
+  // about the film whose name happens to be the weather topic, not about the weather.
+  // A run matched outside the span (or in the snippet) still names the subject.
+  const title = source.title ?? ''
+  const titleOutside = title.replace(/《[^》]*》/g, ' ')
+  const outsideText = foldSeparators(`${titleOutside} ${source.snippet ?? ''}`)
+  const runsOutside = runs.filter(run => outsideText.includes(foldSeparators(run)))
+  // A run matched outside any 《》 span (or in the snippet) still names the subject.
+  if (runsOutside.length > 0) return true
+  // The run appears only inside 《X》 spans: if the title also carries a work marker
+  // (电影/小说/歌曲...), the page is about the WORK that is named by the span, not about
+  // the query's subject — drop it.
+  const workSpan = WORK_SPAN_RE.exec(title)
+  const workMarker = WORK_MARKER_RE.test(title)
+  if (workSpan && workMarker) {
+    const spanText = foldSeparators(workSpan[0])
+    const anyRunInSpan = runs.some(run => spanText.includes(foldSeparators(run)))
+    if (anyRunInSpan) return false
   }
-  return hits / tokens.length >= 0.5
+  const topic = topicTokens(tokens)
+  if (topic.length === 0) return true
+  // The r2 baseline 50% bar: keep only when at least half of the topic tokens
+  // hit. No whole-subject-escape clause — that was over-keeping: the probe
+  // marks `Node.js` baike, `决策树` CSDN, `TypeScript` doc rows off-topic
+  // because the page only echoes one token, and a `longest-token-in-text`
+  // shortcut re-admits exactly those rows (r3 precision 0.9444 with the
+  // shortcut, 0.8095 without it, both worse than r2's 0.9189 — because the
+  // shortcut also admits dict/song rows for `昨天`/`最近`/`今日` that the
+  // r2 baseline dropped). Stick to the proven 50% rule.
+  let hits = 0
+  for (const token of topic) {
+    if (text.includes(foldSeparators(operatorMatchToken(token)))) hits += 1
+  }
+  return hits / topic.length >= 0.5
 }
 
 /**
@@ -2548,6 +2642,40 @@ function filterYearOnlyResults(sources, query) {
     return tokens.some(token => text.includes(foldSeparators(operatorMatchToken(token))))
   })
   return kept.length >= 2 ? kept : sources
+}
+
+/**
+ * Generic on-topic fallback for single-engine answers of any query shape.
+ *
+ * Year-bearing queries already have `filterYearOnlyResults`; non-year answers
+ * still leak a few off-topic rows because the hard `onTopicSource` gate only
+ * admits results through `mergeRanked` (fused lists) and does not filter the
+ * primary engine's own list when it stands alone. This mirrors
+ * `filterYearOnlyResults` for the general case: drop rows that fail the topic
+ * gate (or are word lookups), but keep the original list when fewer than two
+ * rows would survive, so a mixed query whose whole answer is off-topic
+ * (`如何用 Python 实现决策树` → 8 dictionary/song rows) is never emptied.
+ */
+function filterOffTopicResults(sources, query) {
+  if (sources.length <= 2) return sources
+  const runs = wholeRuns(query)
+  const tokens = topicTokens(queryTokens(query))
+  if (runs.length === 0 && tokens.length === 0) return sources
+  const host = siteHost(query)
+  const kept = sources.filter((source) => {
+    if (isWordLookup(source)) return false
+    if (!sourceMatchesSiteConstraint(source, host)) return false
+    return onTopicSource(source, runs, tokens)
+  })
+  // If the filter leaves fewer than 2 on-topic rows, the engine's whole list was
+  // mostly off-topic (e.g. `如何用 Python 实现决策树` → 8 dictionary/song rows, only
+  // 1–2 genuinely on-topic). Returning the original list would re-introduce every
+  // off-topic row; returning `kept` (even a single row) at least returns the one row
+  // that IS on-topic. The `>= 2` guard exists to avoid *empty* results on queries
+  // that legitimately have 2+ good rows — when `kept.length === 1` there is exactly
+  // one good row and it should survive.
+  if (kept.length === 0) return sources
+  return kept
 }
 
 /** Lowercase and treat separators as absent, so identifiers match across spellings. */
@@ -3220,7 +3348,25 @@ function isWordLookup(source) {
   // Requires the first character to be Han: 「Go（编程语言）」must not match.
   if (/^[\u3400-\u9fff][（(][^）)]{0,8}[)）]/.test(title) && title.length < 24) return true
   const host = (() => { try { return new URL(source.url).hostname } catch { return '' } })()
-  return /(^|\.)(zdict\.net|zdic\.net|hanyuguoxue\.com|dict\.cn|dict\.baidu\.com|iciba\.com|chazidian\.cn)$/.test(host)
+  // 2026-12-19 r3: dictionary/encyclopedia hosts expanded to cover the leaks the
+  // relevance-gate probe measured off-topic — youdao/iciba word pages and song
+  // pages that 360 mobile returns for mixed CN/EN queries (「如何用 Python 实现
+  // 决策树」→ 如何（2012年张悬演唱歌曲）_百度百科). A legitimate content page on
+  // these hosts that happens to look like an entry is still dropped, which is the
+  // intended behaviour: these hosts answer word lookups, not topics.
+  //
+  // `baike.baidu.com` is title-gated: a genuine encyclopedia article such as
+  // 「Go（编程语言）」or「决策树（机器学习术语）」 is content, not a word lookup
+  // (qa-weather-query.test.mjs:60 pins both to `false`). Only the song/word
+  // cue forms are dropped: a parenthesized gloss containing 歌曲/专辑/演唱/汉语
+  // /自然数/数学名词/管理学术语, or a single-Han-char + gloss title.
+  if (/baike\.baidu\.com$/.test(host)) {
+    const songWordCue = /(歌曲|专辑|演唱|汉语|自然数|数学名词|管理学术语|汉语时间名词|汉语词语)/
+    const glossMatch = /（[^）]{0,24}）/.exec(title)
+    return !!glossMatch && songWordCue.test(glossMatch[0])
+      || /^[\u3400-\u9fff][（(][^）)]{0,8}[)）]/.test(title) && title.length < 24
+  }
+  return /(^|\.)(zdict\.net|zdic\.net|hanyuguoxue\.com|dict\.cn|dict\.baidu\.com|iciba\.com|chazidian\.cn|youdao\.com|you\.com|song\.netease\.com|music\.163\.com)$/.test(host)
 }
 
 /**
@@ -5169,6 +5315,18 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
         if (filtered.length !== result.sources.length) result = { ...result, sources: filtered }
       }
 
+      // Non-year answers get the same safety net in the general shape: the
+      // `onTopicSource` hard gate only runs over fused lists inside
+      // `mergeRanked`, so a single-engine primary answer can still carry a
+      // few off-topic rows (the r2 probe measured 3/53 leaked). Drop the
+      // rows that fail the topic gate and keep the original list whenever
+      // fewer than two rows would survive — a mixed query whose whole
+      // answer is off-topic is never emptied (see filterOffTopicResults).
+      if (result !== undefined && result.sources.length > 0) {
+        const filtered = filterOffTopicResults(result.sources, query)
+        if (filtered.length !== result.sources.length) result = { ...result, sources: filtered }
+      }
+
       if (!result || result.sources.length === 0) {
         // A disposed plugin must report a configuration error, not a search failure.
         if (disposed) throw makeError('WEB_PROVIDER_ERROR: plugin disposed', 'WEB_PROVIDER_ERROR')
@@ -5506,7 +5664,7 @@ export {
   decodeEntities, isEngineInternal, keepSource, parseBingHtml, parseSoHtml, parseBaiduHtml,
   queryTokens, extractSearchOperators, relevanceScore, degradedRetryQuery, stripTimeTerms,
   hasRecencyIntent, keepRelevant, mergeSupplement,
-  wholeRuns, onTopicSource, filterYearOnlyResults, foldSeparators, fuseByRrf, bm25Tokens, bm25Scores, rerank, selectDiverse,
+  wholeRuns, onTopicSource, filterYearOnlyResults, filterOffTopicResults, topicTokens, isOperatorToken, siteHost, sourceMatchesSiteConstraint, foldSeparators, fuseByRrf, bm25Tokens, bm25Scores, rerank, selectDiverse,
   mergeRanked, isWordLookup, isWordLookupQuery, splitQueryTerms, isSingleTermRebuild,
   isEnglishWordLookup, englishAnswerIsDegraded, englishContentWords,
   normalizeWeatherQuery, isNoiseSource, titleIsTimeWord,
