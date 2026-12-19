@@ -1,5 +1,7 @@
 # dsh-web-search-lightpanda
 
+[![CI](https://github.com/primaryd/DSHSerchTool/actions/workflows/ci.yml/badge.svg)](https://github.com/primaryd/DSHSerchTool/actions/workflows/ci.yml)
+
 独立的 DSH 本地联网搜索插件，默认使用 [Lightpanda](https://github.com/lightpanda-io/browser)（失败时回落 Playwright Chromium）。
 
 ## 安全可关闭
@@ -17,7 +19,7 @@
 
 搜索与抓取正文**优先走纯 HTTP**（只需宿主自带 `fetch`，Node 18+），不需要浏览器可执行文件。下面两项仅在页面需要 JS 渲染 / 过验证码时才会用到，缺失不会影响提供方注册与大部分搜索：
 
-- Node.js 22+（无额外 npm 依赖；`node:sqlite` 可选用于缓存持久化）
+- Node.js **20+**（`package.json` 声明 `engines.node >= 20`；无额外 npm 依赖）。缓存持久化用内置 `node:sqlite`，自 **Node 22.5** 起可用；更早的运行时自动降级为进程内缓存，功能不受影响
 - [Lightpanda](https://github.com/lightpanda-io/browser) 可执行文件（默认 `/usr/local/bin/lightpanda`，可通过 `LIGHTPANDA_BIN`、插件配置 `lightpandaBin` 或 `lightpandaCdpUrl` 修改）
 - 可选：Playwright + Chromium，作为 Lightpanda 失败/受限时的保底引擎（通过 `PLAYWRIGHT_MODULE` 或标准 node_modules 解析）
 
@@ -55,11 +57,39 @@
 - **兼容**：`available()` 只依赖宿主 `fetch`，不要求浏览器二进制存在；搜索与抓取提供方可用性相互独立；`apply()` 每次（含 HMR）重置配置并按范围夹取；`dispose()` 幂等。
 - **缓存与并发**：页面/正文抓取同 key 单飞合并；页面缓存 TTL 8 分钟；正文缓存支持 ETag/Last-Modified 条件请求与 304 复用；LRU 上限淘汰；SQLite 写入合并并摊销清理；缓存库路径可用 `WEB_SEARCH_CACHE_DB` 指定。
 
+## Round-2 已上线能力
+
+- **360 移动端入口**：中文查询主用 `m.so.com/s`（桌面 `www.so.com` 在受限网络会被 302 到验证码页）。解析 `data-pcurl` 卡片（`h3.res-title`、`p.g-main`），桌面 `res-list` 保留兼容。移动端单页（`SO_PAGING_ENABLED = false`）。
+- **年份查询处理**：`stripTimeTerms` 剥离裸年份，`filterYearOnlyResults` 丢弃「只命中日期、不命中主题词」的行（保留 ≥2 条时生效）——`2026 最新 AI 模型` 实测 8 条 → 5 条且全部为 AI 榜单。
+- **排名融合**：`fuseByRrf`（RRF）+ `bm25Scores` + `rerank` + `selectDiverse`；离线评测 NDCG@5 0.9205（基线 0.9122）。
+- **相关性闸门**：`wholeRuns` / `onTopicSource` / `keepRelevant` / `isWordLookupQuery`。
+
+评测与实测数据见 [docs/r2-quality-report.md](docs/r2-quality-report.md)；CI/测试矩阵与 todo 结论见 [docs/r3-qa.md](docs/r3-qa.md)。
+
+### 已知限制
+
+- **360 限流**：受限网络下 `www.so.com` 返回 302 → `qcaptcha.so.com`，插件判定 `WEB_SEARCH_BLOCKED` 并回退 Bing，不会伪造结果；每次中文查询多付一次 302 探测（约 0.3 s）。移动端分页 `pn=2` 尚未验证。
+- **混合查询**：`如何用 Python 实现决策树` 这类句首为虚词的查询，引擎会把「如何」当主题，返回词典/歌曲页；360 移动端与 Bing 直连均复现，属查询侧句式问题。
+- **非年份查询**不做通用 on-topic 硬过滤（过滤后可能清空，故仅在年份查询上启用）。
+- **4xx/5xx 语义**：README 契约写「作为结果返回」，而 `test/qa-contract.test.mjs:242` 的 todo 记录实际为抛出 `WEB_FETCH_FAILED`，二者待统一（见 [docs/r3-qa.md](docs/r3-qa.md) §3）。
+- **未纳入 CI**：真实网络/浏览器路径（`scripts/bench.mjs`、`scripts/live-probes.mjs`、`test/live-probe.mjs`）需外网 + Lightpanda，保持手动执行。
+
 ## 测试与基准
 
+测试套件完全离线：`fetch`、DNS 与浏览器均通过接缝打桩，不需要外网、Lightpanda 或 Playwright。
+
 ```sh
-# 离线全量测试（213 tests / 191 pass / 0 fail / 22 todo，约 14 s；无需网络或浏览器）
-node --test test/*.test.mjs
+# 离线全量测试（Node 24：252 tests / 232 pass / 0 fail / 20 todo，约 16 s）
+node --import ./test/setup-cache.mjs --test test/*.test.mjs
+
+# 一键复现 CI（逐步骤 pass/fail + 耗时）
+npm run test:ci
+
+# 同上，并在无网络命名空间（unshare -n）中复跑，证明不依赖网络
+npm run test:offline
+
+# 确定性缓存/单飞基准（mock fetch，输出 JSON）
+npm run bench:offline
 
 # 确定性缓存/单飞基准
 node scripts/bench-deterministic.mjs
