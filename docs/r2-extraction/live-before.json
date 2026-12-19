@@ -1,0 +1,579 @@
+{
+  "createdAt": "2026-12-19T18:35:06.624Z",
+  "config": {
+    "timeoutMs": 20000,
+    "fetchTimeoutMs": 20000,
+    "maxConcurrency": 2,
+    "idleMs": 50,
+    "browserEngine": "lightpanda",
+    "lightpandaCdpUrl": "http://127.0.0.1:9222",
+    "lightpandaAutoStart": true,
+    "lightpandaBin": "/usr/local/bin/lightpanda",
+    "lightpandaFailThreshold": 3,
+    "lightpandaCooldownMs": 60000
+  },
+  "rows": [
+    {
+      "url": "https://example.com/",
+      "tag": "tiny",
+      "source": {
+        "status": 200,
+        "ms": 1223,
+        "finalUrl": "https://example.com/",
+        "sourceParagraphs": 1,
+        "sourceHeadings": 0,
+        "sourceNavBlocks": 0,
+        "rawHtmlChars": 577
+      },
+      "title": "Example Domain",
+      "httpOnly": {
+        "chars": 156,
+        "paragraphs": 1,
+        "avgParagraphChars": 156,
+        "headingLikeLines": 0,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0
+      },
+      "fetch": {
+        "ok": true,
+        "ms": 5294,
+        "status": 200,
+        "chars": 905,
+        "truncated": false,
+        "finalUrl": "https://example.com/",
+        "paragraphs": 6,
+        "avgParagraphChars": 149,
+        "headingLikeLines": 0,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0,
+        "head": "This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it "
+      }
+    },
+    {
+      "url": "https://nodejs.org/api/fs.html",
+      "tag": "docs",
+      "source": {
+        "status": 200,
+        "ms": 822,
+        "finalUrl": "https://nodejs.org/api/fs.html",
+        "sourceParagraphs": 1136,
+        "sourceHeadings": 318,
+        "sourceNavBlocks": 1,
+        "rawHtmlChars": 1129918
+      },
+      "title": "File system | Node.js v26.15.1 Documentation",
+      "httpOnly": {
+        "chars": 1935,
+        "paragraphs": 7,
+        "avgParagraphChars": 275,
+        "headingLikeLines": 1,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0
+      },
+      "fetch": {
+        "ok": true,
+        "ms": 408,
+        "status": 200,
+        "chars": 1935,
+        "truncated": false,
+        "finalUrl": "https://nodejs.org/api/fs.html",
+        "paragraphs": 7,
+        "avgParagraphChars": 275,
+        "headingLikeLines": 1,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0,
+        "head": "fs.access(path[, mode], callback)# mode <integer> Default: fs.constants.F_OK import { access, constants } from 'node:f"
+      }
+    },
+    {
+      "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map",
+      "tag": "docs",
+      "source": {
+        "status": 200,
+        "ms": 390,
+        "finalUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map",
+        "sourceParagraphs": 45,
+        "sourceHeadings": 20,
+        "sourceNavBlocks": 8,
+        "rawHtmlChars": 179237
+      },
+      "title": "Array.prototype.map() - JavaScript | MDN",
+      "httpOnly": {
+        "chars": 7965,
+        "paragraphs": 53,
+        "avgParagraphChars": 148,
+        "headingLikeLines": 25,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0
+      },
+      "fetch": {
+        "ok": true,
+        "ms": 166,
+        "status": 200,
+        "chars": 7965,
+        "truncated": false,
+        "finalUrl": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map",
+        "paragraphs": 53,
+        "avgParagraphChars": 148,
+        "headingLikeLines": 25,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0,
+        "head": "Try it const array = [1, 4, 9, 16]; // Pass a function to map const mapped = array.map((x) => x * 2); console.log(mappe"
+      }
+    },
+    {
+      "url": "https://github.com/torvalds/linux",
+      "tag": "repo-readme",
+      "source": {
+        "status": 200,
+        "ms": 1221,
+        "finalUrl": "https://github.com/torvalds/linux",
+        "sourceParagraphs": 2,
+        "sourceHeadings": 23,
+        "sourceNavBlocks": 9,
+        "rawHtmlChars": 286756
+      },
+      "title": "GitHub - torvalds/linux: Linux kernel source tree · GitHub",
+      "httpOnly": {
+        "chars": 6198,
+        "paragraphs": 9,
+        "avgParagraphChars": 687,
+        "headingLikeLines": 21,
+        "boilerplate": {
+          "nav": true,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 1
+      },
+      "fetch": {
+        "ok": true,
+        "ms": 222,
+        "status": 200,
+        "chars": 6198,
+        "truncated": false,
+        "finalUrl": "https://github.com/torvalds/linux",
+        "paragraphs": 9,
+        "avgParagraphChars": 687,
+        "headingLikeLines": 21,
+        "boilerplate": {
+          "nav": true,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 1,
+        "head": "Latest commit History Folders and files fs ipc lib mm net usr Repository files navigation Linux kernel =========="
+      }
+    },
+    {
+      "url": "https://raw.githubusercontent.com/torvalds/linux/master/README",
+      "tag": "plain-text",
+      "source": {
+        "status": 200,
+        "ms": 798,
+        "finalUrl": "https://raw.githubusercontent.com/torvalds/linux/master/README",
+        "sourceParagraphs": 0,
+        "sourceHeadings": 0,
+        "sourceNavBlocks": 0,
+        "rawHtmlChars": 6034
+      },
+      "title": "",
+      "httpOnly": {
+        "chars": 0,
+        "paragraphs": 0,
+        "avgParagraphChars": 0,
+        "headingLikeLines": 0,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0
+      },
+      "fetch": {
+        "ok": true,
+        "ms": 130,
+        "status": 200,
+        "chars": 6033,
+        "truncated": false,
+        "finalUrl": "https://raw.githubusercontent.com/torvalds/linux/master/README",
+        "paragraphs": 42,
+        "avgParagraphChars": 142,
+        "headingLikeLines": 119,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0,
+        "head": "Linux kernel ============ The Linux kernel is the core of any Linux operating system. It manages hardware, system resou"
+      }
+    },
+    {
+      "url": "https://www.ruanyifeng.com/blog/2014/05/restful_api.html",
+      "tag": "cn-blog",
+      "source": {
+        "status": 200,
+        "ms": 601,
+        "finalUrl": "https://www.ruanyifeng.com/blog/2014/05/restful_api.html",
+        "sourceParagraphs": 745,
+        "sourceHeadings": 21,
+        "sourceNavBlocks": 0,
+        "rawHtmlChars": 216296
+      },
+      "title": "RESTful API 设计指南 - 阮一峰的网络日志",
+      "httpOnly": {
+        "chars": 3680,
+        "paragraphs": 46,
+        "avgParagraphChars": 78,
+        "headingLikeLines": 16,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0
+      },
+      "fetch": {
+        "ok": true,
+        "ms": 266,
+        "status": 200,
+        "chars": 3680,
+        "truncated": false,
+        "finalUrl": "https://www.ruanyifeng.com/blog/2014/05/restful_api.html",
+        "paragraphs": 46,
+        "avgParagraphChars": 78,
+        "headingLikeLines": 16,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0,
+        "head": "RESTful API 设计指南 网络应用程序，分为前端和后端两个部分。当前的发展趋势，就是前端设备层出不穷（手机、平板、桌面电脑、其他专用设备......）。 因此，必须有一种统一的机制，方便不同的前端设备与后端进行通信。这导致API"
+      }
+    },
+    {
+      "url": "https://www.ibm.com/developerworks/cn/linux/l-cn-gccoptim/",
+      "tag": "cn-article",
+      "source": {
+        "status": 200,
+        "ms": 1143,
+        "finalUrl": "https://developer.ibm.com/",
+        "sourceParagraphs": 34,
+        "sourceHeadings": 28,
+        "sourceNavBlocks": 4,
+        "rawHtmlChars": 169207
+      },
+      "title": "IBM Developer",
+      "httpOnly": {
+        "chars": 1394,
+        "paragraphs": 24,
+        "avgParagraphChars": 56,
+        "headingLikeLines": 22,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0
+      },
+      "fetch": {
+        "ok": true,
+        "ms": 616,
+        "status": 200,
+        "chars": 1394,
+        "truncated": false,
+        "finalUrl": "https://developer.ibm.com/",
+        "paragraphs": 24,
+        "avgParagraphChars": 56,
+        "headingLikeLines": 22,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0,
+        "head": "Build Create something new Build trusted solutions with AI Develop scalable, high-performance applications Communica"
+      }
+    },
+    {
+      "url": "https://www.cnblogs.com/r00tuser/p/7255939.html",
+      "tag": "cn-blog",
+      "source": {
+        "status": 200,
+        "ms": 136,
+        "finalUrl": "https://www.cnblogs.com/r00tuser/p/7255939.html",
+        "sourceParagraphs": 53,
+        "sourceHeadings": 13,
+        "sourceNavBlocks": 1,
+        "rawHtmlChars": 25628
+      },
+      "title": "xxe漏洞的学习与利用总结 - 水泡泡 - 博客园",
+      "httpOnly": {
+        "chars": 3329,
+        "paragraphs": 57,
+        "avgParagraphChars": 56,
+        "headingLikeLines": 33,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": true
+        },
+        "boilerplateHits": 1
+      },
+      "fetch": {
+        "ok": true,
+        "ms": 62,
+        "status": 200,
+        "chars": 3329,
+        "truncated": false,
+        "finalUrl": "https://www.cnblogs.com/r00tuser/p/7255939.html",
+        "paragraphs": 57,
+        "avgParagraphChars": 56,
+        "headingLikeLines": 33,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": true
+        },
+        "boilerplateHits": 1,
+        "head": "xxe漏洞的学习与利用总结 前言 对于xxe漏洞的认识一直都不是很清楚，而在我为期不长的挖洞生涯中也没有遇到过，所以就想着总结一下，撰写此文以作为记录，加深自己对xxe漏洞的认识。 xml基础知识 要了解xxe漏洞，那么一定得先明白基础"
+      }
+    },
+    {
+      "url": "https://www.liaoxuefeng.com/wiki/1016959663602400/1017063826246112",
+      "tag": "cn-tutorial",
+      "source": {
+        "status": 200,
+        "ms": 309,
+        "finalUrl": "https://liaoxuefeng.com/books/python/basic/data-types/index.html",
+        "sourceParagraphs": 60,
+        "sourceHeadings": 13,
+        "sourceNavBlocks": 2,
+        "rawHtmlChars": 142011
+      },
+      "title": "数据类型和变量 - Python教程 - 廖雪峰的官方网站",
+      "httpOnly": {
+        "chars": 4612,
+        "paragraphs": 85,
+        "avgParagraphChars": 52,
+        "headingLikeLines": 47,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0
+      },
+      "fetch": {
+        "ok": true,
+        "ms": 269,
+        "status": 200,
+        "chars": 4612,
+        "truncated": false,
+        "finalUrl": "https://liaoxuefeng.com/books/python/basic/data-types/index.html",
+        "paragraphs": 85,
+        "avgParagraphChars": 52,
+        "headingLikeLines": 47,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0,
+        "head": "数据类型和变量 数据类型 计算机顾名思义就是可以做数学计算的机器，因此，计算机程序理所当然地可以处理各种数值。但是，计算机能处理的远不止数值，还可以处理文本、图形、音频、视频、网页等各种各样的数据，不同的数据，需要定义不同的数据类型。在P"
+      }
+    },
+    {
+      "url": "https://www.36kr.com/",
+      "tag": "challenge",
+      "source": {
+        "status": 200,
+        "ms": 176,
+        "finalUrl": "https://www.36kr.com/",
+        "sourceParagraphs": 2,
+        "sourceHeadings": 0,
+        "sourceNavBlocks": 0,
+        "rawHtmlChars": 25258
+      },
+      "title": "",
+      "httpOnly": {
+        "chars": 52,
+        "paragraphs": 2,
+        "avgParagraphChars": 25,
+        "headingLikeLines": 1,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0
+      },
+      "fetch": {
+        "ok": true,
+        "ms": 3092,
+        "status": 200,
+        "chars": 1132,
+        "truncated": false,
+        "finalUrl": "https://www.36kr.com/",
+        "paragraphs": 15,
+        "avgParagraphChars": 74,
+        "headingLikeLines": 10,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0,
+        "head": "被大模型折腾了一年，Linux“二号人物”坦言：Al翻出几十年的旧账，接下来18个月会很难熬 终结“写给人看的代码”：Anthropic开源新语言Rattle，目标是比Rust快10倍 36氪首发丨这家“航天级硅光”企业获国资、航天科工"
+      }
+    },
+    {
+      "url": "https://react.dev/learn",
+      "tag": "js-heavy",
+      "source": {
+        "status": 200,
+        "ms": 340,
+        "finalUrl": "https://react.dev/learn",
+        "sourceParagraphs": 53,
+        "sourceHeadings": 16,
+        "sourceNavBlocks": 5,
+        "rawHtmlChars": 245447
+      },
+      "title": "Quick Start – React",
+      "httpOnly": {
+        "chars": 0,
+        "paragraphs": 0,
+        "avgParagraphChars": 0,
+        "headingLikeLines": 0,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0
+      },
+      "fetch": {
+        "ok": false,
+        "ms": 2867,
+        "code": "WEB_FETCH_FAILED",
+        "message": "WEB_FETCH_FAILED: no readable content extracted"
+      }
+    },
+    {
+      "url": "https://example.com/definitely-missing-xyz-123",
+      "tag": "404",
+      "source": {
+        "status": 404,
+        "ms": 587,
+        "finalUrl": "https://example.com/definitely-missing-xyz-123",
+        "sourceParagraphs": 1,
+        "sourceHeadings": 0,
+        "sourceNavBlocks": 0,
+        "rawHtmlChars": 577
+      },
+      "title": "Example Domain",
+      "httpOnly": {
+        "chars": 156,
+        "paragraphs": 1,
+        "avgParagraphChars": 156,
+        "headingLikeLines": 0,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0
+      },
+      "fetch": {
+        "ok": true,
+        "ms": 196,
+        "status": 404,
+        "chars": 156,
+        "truncated": false,
+        "finalUrl": "https://example.com/definitely-missing-xyz-123",
+        "paragraphs": 1,
+        "avgParagraphChars": 156,
+        "headingLikeLines": 0,
+        "boilerplate": {
+          "nav": false,
+          "cookie": false,
+          "share": false,
+          "related": false,
+          "copyright": false
+        },
+        "boilerplateHits": 0,
+        "head": "This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it "
+      }
+    }
+  ]
+}

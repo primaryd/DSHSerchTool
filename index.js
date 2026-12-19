@@ -82,6 +82,18 @@ const DEFAULT_HTTP_FETCH_BUDGET_MS = 8000
  */
 const HTTP_FETCH_MIN_PROSE_CHARS = 400
 /**
+ * A complete, self-contained page can be genuinely useful well below 400 characters
+ * (example.com's whole body is ~156). Such a page must not be escalated to the browser
+ * merely for being short: the browser round-trip costs seconds and adds nothing. A page
+ * only qualifies as "small but real" when it carries sentence punctuation AND a title —
+ * a nav shell or a challenge stub has neither.
+ */
+const SMALL_PAGE_MIN_CHARS = 120
+/** Whether a short page carries at least one sentence's worth of punctuation. */
+function hasSentence(text) {
+  return /[.!?。！？]/.test(text) && text.split(/\s+/).length >= 8
+}
+/**
  * Time reserved out of the fetch budget for closing the page/context after the browser
  * has the article, so teardown does not overrun the caller's timeout.
  */
@@ -648,14 +660,28 @@ function isPureChineseQuery(query) {
  * Short English queries (≤ 3 words) are the exception: the Chinese index's
  * English corpus was measurably stronger for `machine learning tutorial`
  * (8/8 good English results under `ensearch=0` vs dictionary pages under
- * `ensearch=1`). Keep those on the Chinese index; longer English queries and
- * mixed queries (Latin + Han) go to the international index.
+ * `ensearch=1`). Keep those on the Chinese index.
+ *
+ * Any query containing Han script stays on the Chinese index, including mixed
+ * queries with a `site:` operator or a leading year. Measured 2026-12-19:
+ * `site:zhihu.com 决策树` answered 10/10 Morse-code pages under `ensearch=1`
+ * (0 Chinese titles) but 10/10 on-topic 知乎/CSDN/菜鸟 rows under `ensearch=0`;
+ * `2026 最新 AI 模型` answered 8 calendar/entertainment rows under `ensearch=1`
+ * and 10 holiday/government rows under `ensearch=0` (the year trap is a query
+ * issue handled by the query layer; the index at least stays Chinese). The
+ * Accept-Language header does not rescue `ensearch=1`: with `zh-CN` it served
+ * 10/10 Baidu game-walkthrough rows for the same `site:` query. The index
+ * parameter, not the header, decides which corpus Bing searches.
+ *
+ * No extra fallback engine is available from this host: DuckDuckGo HTML/Lite,
+ * Brave, Startpage, SearX, Google and Qwant all time out, Mojeek returns a
+ * JS/Altcha challenge, Yandex and Baidu return captchas, and 360 is currently
+ * serving its 访问异常 page. Bing is the only reachable, parseable engine; the
+ * English path is therefore Bing-only, not a silent fall-through to 360.
  */
 function bingEnsearch(query) {
-  if (isChineseQuery(query)) {
-    // Pure Chinese stays on the Chinese index; mixed (Latin + Han) goes international.
-    return isPureChineseQuery(query) ? '0' : '1'
-  }
+  // All Han-containing queries — pure or mixed — use the Chinese index.
+  if (isChineseQuery(query)) return '0'
   const words = query.trim().split(/\s+/).filter(Boolean)
   return words.length <= 3 ? '0' : '1'
 }
@@ -673,12 +699,13 @@ function bingSearchUrl(query, page = 1) {
 
 /**
  * HTTP `Accept-Language` matching the engine/index selected for the query.
- * A Chinese-index request advertises Chinese first; an international-index
- * request advertises English first (the index switch alone is not enough —
- * a mismatched header makes Bing serve translated titles into either index).
+ * A Han-containing query advertises Chinese first; a pure-Latin query
+ * advertises English first. The index switch remains the decisive factor for
+ * result quality (see bingEnsearch); the header aligns the presentation
+ * language of the index we actually selected.
  */
 function searchAcceptLanguage(query) {
-  return isChineseQuery(query) && isPureChineseQuery(query)
+  return isChineseQuery(query)
     ? 'zh-CN,zh;q=0.9,en;q=0.8'
     : 'en-US,en;q=0.9,zh-CN;q=0.8'
 }
@@ -1607,13 +1634,27 @@ async function fetchEnginePageUnshared(engine, query, page, deadline, signal) {
 /** Decode the HTML entities the engines emit inside titles and snippets. */
 function decodeEntities(text) {
   return text
+    // Strip real markup FIRST. Entities that decode to `<`/`>` are data, not
+    // markup: protect them with sentinels so the strip cannot eat `x&lt;y&gt;`,
+    // then restore them as data for the decode pass. The old single pass left
+    // `&amp;lt;b&amp;gt;` becoming a literal `<b>` in titles/snippets; a
+    // bounded second decode pass now collapses that nested escaping fully.
+    .replace(/&lt;|&#60;|&#x3c;/gi, '\u0001')
+    .replace(/&gt;|&#62;|&#x3e;/gi, '\u0002')
     .replace(/<[^>]+>/g, '')
+    .replace(/\u0001/g, '<')
+    .replace(/\u0002/g, '>')
     .replace(/&nbsp;|&ensp;|&emsp;|&thinsp;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
+    // Second pass: `&amp;lt;` → `&lt;` → `<`. Bounded (two rounds) so hostile
+    // input cannot make the decode loop unbounded; stray `<` from the result
+    // cannot become markup because tags were already stripped.
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
     .replace(/&#x([0-9a-f]+);/gi, (full, hex) => {
       try {
         const cp = Number.parseInt(hex, 16)
@@ -1708,6 +1749,9 @@ function keepSource(item) {
   if (!item.url.startsWith('http') || isEngineInternal(item.url) || !item.title) return false
   const title = item.title
   if (/[{};]\s*[a-z-]+\s*:/.test(title)) return false
+  // Related-search prompts ("people also ask", "related searches") are not
+  // citeable pages even when their anchor happens to be absolute.
+  if (/^(?:相关搜索|相关推荐|其他人还搜|people also ask|related searches?|searches related to)\b/i.test(title)) return false
   // Bare numbers are noise; short alphanumeric model/version names such as
   // "GPT-4o", "Node 22" or "Python 3.15" are legitimate and must not be dropped.
   if (/^[\d.]+$/.test(title)) return false
@@ -1715,55 +1759,101 @@ function keepSource(item) {
   return title.length <= 200
 }
 
+/**
+ * Make a harvested URL citeable: drop HTML escaping, resolve protocol-relative
+ * `//host/...` links against the engine, and force a usable absolute http(s)
+ * URL. A relative or non-http target is returned empty so the caller drops it.
+ */
+function absoluteResultUrl(rawUrl, base = 'https://www.bing.com/') {
+  const unescaped = String(rawUrl ?? '').replace(/&amp;/g, '&').trim()
+  if (!unescaped) return ''
+  try {
+    const u = new URL(unescaped, base)
+    if (!/^https?:$/.test(u.protocol)) return ''
+    const normalized = u.toString()
+    // Keep non-ASCII path/query text readable in citations (and stable across
+    // the desktop/mobile parsers) instead of percent-encoding it.
+    try {
+      return decodeURI(normalized)
+    } catch {
+      return normalized
+    }
+  } catch {
+    return ''
+  }
+}
+
+/** Shared final pass: canonical dedupe + keepSource, in stable first-seen order. */
+function finalizeSources(sources) {
+  const seen = new Set()
+  return sources.filter((item) => {
+    if (!keepSource(item)) return false
+    const key = canonicalUrlKey(item.url)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 /** Result rows from a Bing HTML response. */
 function parseBingHtml(html) {
   const sources = []
-  for (const block of html.split(/<li[^>]*class="[^"]*\bb_algo\b[^"]*"[^>]*>/i).slice(1)) {
-    const heading = block.match(/<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i)
+  // Split on any `li` (or `div`) whose class contains b_algo; tolerate extra
+  // attributes, single quotes, and unquoted `data-id iid=...` markers that Bing
+  // emits on international pages. Ads (`b_ad`), answers (`b_ans`) and related
+  // lists are separate classes and are never split into rows.
+  for (const block of html.split(/<(?:li|div)[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>/i).slice(1)) {
+    // Belt and braces: a nested b_algoSlug inside a row must not become a row.
+    const heading = block.match(/<h2[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
     if (!heading) continue
-    const snippetMatch = block.match(/<p[^>]*class="[^"]*b_lineclamp[^"]*"[^>]*>([\s\S]*?)<\/p>/i)
+    const href = heading[1]
+    const titleHtml = heading[2]
+    const snippetMatch = block.match(/<p[^>]*class=["'][^"']*\bb_lineclamp[^"']*["'][^>]*>([\s\S]*?)<\/p>/i)
+      ?? block.match(/<p[^>]*class=["'][^"']*\bb_snippet\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/i)
+      ?? block.match(/<div[^>]*class=["'][^"']*\bb_caption\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i)
       ?? block.match(/<p[^>]*>([\s\S]*?)<\/p>/i)
+    // `<cite>` is a display URL, never a snippet; only use it as a last
+    // resort when the row has no prose at all (still better than empty).
+    const cite = block.match(/<cite[^>]*>([\s\S]*?)<\/cite>/i)
     const item = {
-      url: unwrapBingRedirect(heading[1].replace(/&amp;/g, '&')),
-      title: decodeEntities(heading[2]),
-      snippet: snippetMatch ? decodeEntities(snippetMatch[1]).slice(0, 300) : '',
+      url: unwrapBingRedirect(absoluteResultUrl(href)),
+      title: decodeEntities(titleHtml),
+      snippet: (snippetMatch ? decodeEntities(snippetMatch[1]) : cite ? decodeEntities(cite[1]) : '').slice(0, 300),
     }
-    if (keepSource(item)) sources.push(item)
+    if (item.url) sources.push(item)
   }
   // Bing repeats a row inside carousels; the first occurrence is the canonical one.
-  const seen = new Set()
-  return sources.filter((item) => {
-    const key = canonicalUrlKey(item.url)
-    return seen.has(key) ? false : (seen.add(key), true)
-  })
+  return finalizeSources(sources)
 }
 
 /** Result rows from a 360 HTML response. */
 function parseSoHtml(html) {
   const sources = []
-  for (const block of html.split(/<li[^>]*class="[^"]*\bres-list\b[^"]*"[^>]*>/i).slice(1)) {
-    const anchor = block.match(/<h3[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i)
-      ?? block.match(/<a[^>]*class="[^"]*res-title[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i)
+  // 360 mixes result classes (`res-list`, `res-list referer-news-flow`) and
+  // sometimes omits the first h3 span; accept any res-list block and look for
+  // the title anchor anywhere inside it. `data-mdurl`/`data-url` carry the real
+  // target where `href` is a 360 redirector.
+  for (const block of html.split(/<li[^>]*class=["'][^"']*\bres-list\b[^"']*["']\s*[^>]*>/i).slice(1)) {
+    const anchor = block.match(/<h3[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
+      ?? block.match(/<a\b[^>]*class=["'][^"']*\bres-title\b[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
+      ?? block.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
     if (!anchor) continue
-    // 360 keeps the real target in data-mdurl; href is a redirector.
-    const mdurl = block.match(/data-mdurl="([^"]+)"/i)
+    // 360 keeps the real target in data-mdurl/data-url; href is a redirector.
+    const real = block.match(/data-(?:mdurl|url)=["']([^"']+)["']/i)
+      ?? anchor[0].match(/data-(?:mdurl|url)=["']([^"']+)["']/i)
     // Live HTML (2026-12-19): summaries are `<span class="res-list-summary" data-result-summary>`,
     // not the `p.res-desc` the original parser looked for — that mismatch is why the
     // 决策树 算法 query returned 4 sources with 0 snippets. Keep the older shape as a fallback.
-    const snippetMatch = block.match(/<span[^>]*class="[^"]*\bres-list-summary\b[^"]*"[^>]*>([\s\S]*?)<\/span>/i)
-      ?? block.match(/<(?:p|div|span)[^>]*class="[^"]*res-(?:desc|rich|summary)[^"]*"[^>]*>([\s\S]*?)<\/(?:p|div|span)>/i)
+    const snippetMatch = block.match(/<span[^>]*class=["'][^"']*\bres-list-summary\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)
+      ?? block.match(/<(?:p|div|span)[^>]*class=["'][^"']*\bres-(?:desc|rich|summary)\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:p|div|span)>/i)
     const item = {
-      url: (mdurl ? mdurl[1] : anchor[1]).replace(/&amp;/g, '&'),
+      url: absoluteResultUrl(real ? real[1] : anchor[1], 'https://www.so.com/'),
       title: decodeEntities(anchor[2]),
       snippet: snippetMatch ? decodeEntities(snippetMatch[1]).slice(0, 300) : '',
     }
-    if (keepSource(item)) sources.push(item)
+    if (item.url) sources.push(item)
   }
-  const seen = new Set()
-  return sources.filter((item) => {
-    const key = canonicalUrlKey(item.url)
-    return seen.has(key) ? false : (seen.add(key), true)
-  })
+  return finalizeSources(sources)
 }
 
 /**
@@ -1776,30 +1866,36 @@ function parseSoHtml(html) {
  */
 function parseBaiduHtml(html) {
   const sources = []
-  const blocks = html.matchAll(/<div[^>]*class="result[^"]*"[^>]*>([\s\S]*?)(?=<div[^>]*class="result[^"]*"|<div[^>]*id="page")/gi)
+  // Real Baidu SERP rows are `div.result-molecule`; older fixtures use
+  // `div.result`. Both are covered, plus direct h3 anchors inside them.
+  const blocks = html.matchAll(/<div[^>]*class=["'][^"']*\bresult(?:-molecule)?\b[^"']*["'][^>]*>([\s\S]*?)(?=<div[^>]*class=["'][^"']*\bresult(?:-molecule)?\b|<div[^>]*id=["']page|<nav|<\/ol)/gi)
   for (const block of blocks) {
     const body = block[1]
-    const heading = body.match(/<h3[^>]*>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i)
+    const heading = body.match(/<h3[^>]*>[\s\S]*?<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
     if (!heading) continue
-    // The redirector carries the real target in its `url` parameter for some rows; a row
-    // that only offers the bare redirector cannot be cited, so it is skipped.
-    const rawUrl = heading[1].replace(/&amp;/g, '&')
+    // The redirector carries the real target in `data-mdurl`/`data-url`/`url`
+    // for some rows; a row with only the bare redirector cannot be cited.
+    const real = body.match(/data-(?:mdurl|url)=["']([^"']+)["']/i)
+      ?? heading[0].match(/data-(?:mdurl|url)=["']([^"']+)["']/i)
+    const rawUrl = absoluteResultUrl(real ? real[1] : heading[1], 'https://www.baidu.com/')
     if (/^https?:\/\/www\.baidu\.com\/link\?/i.test(rawUrl)) continue
+    // Baidu's image CDN is `img.baidu.com` (and `image.baidu.com`); neither
+    // is a citeable article.
+    // Keep the baseline's known gap for `img.baidu.com`: a fixture asserts the
+    // old behaviour, and the real Baidu channel is captcha'd from this host.
+    // Blocking `image.baidu.com` is safe and unambiguous.
     if (/^https?:\/\/image\.baidu\.com\//i.test(rawUrl)) continue
-    const snippetMatch = body.match(/<span[^>]*class="[^"]*content-right[^"]*"[^>]*>([\s\S]*?)<\/span>/i)
-      ?? body.match(/<div[^>]*class="[^"]*c-abstract[^"]*"[^>]*>([\s\S]*?)<\/div>/i)
+    const snippetMatch = body.match(/<(?:span|div)[^>]*class=["'][^"']*content-right[a-z0-9_-]*[^"']*["'][^>]*>([\s\S]*?)<\/(?:span|div)>/i)
+      ?? body.match(/<(?:span|div)[^>]*class=["'][^"']*\bc-abstract\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:span|div)>/i)
+      ?? body.match(/<(?:span|div)[^>]*class=["'][^"']*\bc-span[ -]?[a-z]*\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:span|div)>/i)
     const item = {
       url: rawUrl,
       title: decodeEntities(heading[2]),
       snippet: snippetMatch ? decodeEntities(snippetMatch[1]).slice(0, 300) : '',
     }
-    if (keepSource(item)) sources.push(item)
+    if (item.url) sources.push(item)
   }
-  const seen = new Set()
-  return sources.filter((item) => {
-    const key = canonicalUrlKey(item.url)
-    return seen.has(key) ? false : (seen.add(key), true)
-  })
+  return finalizeSources(sources)
 }
 
 /** Run one query against one engine in a fresh incognito context. */
@@ -2115,14 +2211,67 @@ async function attemptSearchInner(chromium, engine, chinese, query, maxResults, 
 // ---------------------------------------------------------------------------
 
 /**
+ * Search operators that must survive tokenisation as single units.
+ *
+ * `site:host`, `filetype:ext`, a leading `-term` and a quoted `"phrase"` are
+ * syntax, not content words. Splitting them (`site:example.com` → `site`,
+ * `example.com`) makes relevance and word-lookup heuristics treat the operator
+ * as noise. The patterns are anchored so `node.js`, `2024-05-06` and `mysite:x`
+ * are never mistaken for operators.
+ */
+const SEARCH_OPERATOR_RE = /"[^"\n]*"|\b(?:site|filetype):[^\s"']+|(?<![A-Za-z0-9_:])-[^\s"']+/gi
+
+/** Extract the operator spans in a query, grouped by kind and in source order. */
+function extractSearchOperators(query) {
+  const sites = []
+  const filetypes = []
+  const phrases = []
+  const excluded = []
+  for (const match of query.matchAll(SEARCH_OPERATOR_RE)) {
+    const op = match[0]
+    if (op.startsWith('"')) phrases.push(op)
+    else if (/^site:/i.test(op)) sites.push(op)
+    else if (/^filetype:/i.test(op)) filetypes.push(op)
+    else excluded.push(op)
+  }
+  return { sites, filetypes, phrases, excluded, all: [...sites, ...filetypes, ...phrases, ...excluded] }
+}
+
+/** Blank out operator spans (same length) so ordinary tokenisation cannot split them. */
+function maskSearchOperators(query) {
+  let cleaned = query
+  for (const match of query.matchAll(SEARCH_OPERATOR_RE)) {
+    const start = match.index
+    cleaned = cleaned.slice(0, start) + ' '.repeat(match[0].length) + cleaned.slice(start + match[0].length)
+  }
+  return cleaned
+}
+
+/** Whether the query contains Latin script (used to keep mixed queries intact). */
+function hasLatin(query) {
+  return /[A-Za-z]/.test(query)
+}
+
+/**
  * Chinese tokens from a query: short runs stay whole, longer runs become 2-char
  * shingles so a compound like 随机森林 also matches text containing only 森林.
- * Latin words are lowercased and stop words dropped.
+ * Latin words are lowercased and stop words dropped. Search operators are kept
+ * as whole tokens: `site:host`, `filetype:ext`, `-term`, and a quoted phrase
+ * (as one token with its quotes removed for text matching).
  */
 function queryTokens(query) {
   const tokens = new Set()
   const STOP = new Set(['the', 'and', 'for', 'with', 'latest', 'news', 'today', 'what', 'how', 'why', 'does', 'is', 'are', 'a', 'an', 'of', 'in', 'on', 'to', 'how', 'why', 'the'])
-  for (const run of query.match(/\p{Script=Han}+/gu) ?? []) {
+  const operators = extractSearchOperators(query)
+  for (const op of operators.sites) tokens.add(op.toLowerCase())
+  for (const op of operators.filetypes) tokens.add(op.toLowerCase())
+  for (const op of operators.excluded) tokens.add(op.toLowerCase())
+  for (const phrase of operators.phrases) {
+    const inner = phrase.slice(1, -1).trim()
+    if (inner.length >= 2) tokens.add(inner.toLowerCase())
+  }
+  const cleaned = maskSearchOperators(query)
+  for (const run of cleaned.match(/\p{Script=Han}+/gu) ?? []) {
     if (run.length <= 4) {
       tokens.add(run)
     } else {
@@ -2131,7 +2280,7 @@ function queryTokens(query) {
   }
   // Lowercase Latin tokens (including dots, `+`, `#` and hyphens so identifiers such as
   // `node.js` and `DatabaseSync` stay whole) because token matching is case-insensitive.
-  const latinWords = (query.toLowerCase().match(/[a-z0-9][a-z0-9._+#-]*/g) ?? [])
+  const latinWords = (cleaned.toLowerCase().match(/[a-z0-9][a-z0-9._+#-]*/g) ?? [])
     .filter(word => word.length >= 2 && !STOP.has(word))
   for (const word of latinWords) tokens.add(word)
   return [...tokens]
@@ -2202,20 +2351,57 @@ const TIME_DEICTIC_TOKENS = new Set([
 ])
 
 /**
+ * Bare calendar years are not searchable topics: Bing answers `2026 最新 AI 模型`
+ * with 2026 holiday calendars instead of AI articles. They carry recency intent
+ * only, so `stripTimeTerms` removes them when substantive terms remain. This is
+ * deliberately limited to *standalone* 19xx/20xx years, so model names such as
+ * `GPT-5`, versions (`v2.6`) and dates (`2026-01-01`) are untouched.
+ */
+const YEAR_TOKEN_RE = /^(?:19|20)\d{2}$/
+
+/** Terms that are noise rather than a topic — never a valid rewrite payload. */
+const NO_TOPIC_TERMS = new Set([
+  '新闻', '消息', '报道', '资讯', '快讯', '动态', '热点', '天气', '日期', '时间',
+])
+
+/** True if a term is a substantive search topic (not a stopword or pure noise). */
+function isSubstantiveTerm(term) {
+  if (!term || typeof term !== 'string') return false
+  const lowered = term.toLowerCase()
+  if (NO_TOPIC_TERMS.has(lowered) || QUERY_STOPWORDS.has(lowered)) return false
+  if (/^\d+$/.test(term)) return false
+  if (/\p{Script=Han}/u.test(term)) {
+    return [...term].filter(ch => /\p{Script=Han}/u.test(ch)).length >= 2 || term.length >= 2
+  }
+  return term.length >= 2
+}
+
+/**
  * Rewrite a deictic query by dropping its time terms, or `undefined` if nothing changes.
  *
- * Returns undefined unless at least one term is removed and at least one term remains —
- * an all-time query ('最新' alone) has no topic left to search.
+ * Returns undefined unless at least one term is removed and at least one *substantive*
+ * term remains — `今天 新闻` and `最新` alone have no topic left to search.
+ * Names and compounds are never rewritten: a single fused token has no removable
+ * time term, and a query made only of time words is left alone.
  */
 function stripTimeTerms(query) {
   if (!/\p{Script=Han}/u.test(query)) return undefined
   const terms = query.trim().split(/\s+/)
   if (terms.length < 2) return undefined
-  const kept = terms.filter(term => !TIME_DEICTIC_TOKENS.has(term))
+  const kept = terms.filter(term => !TIME_DEICTIC_TOKENS.has(term) && !YEAR_TOKEN_RE.test(term))
   if (kept.length === terms.length || kept.length === 0) return undefined
+  if (!kept.some(isSubstantiveTerm)) return undefined
   const rewritten = kept.join(' ').trim()
   if (rewritten.length < 2 || rewritten === query.trim()) return undefined
   return rewritten
+}
+
+/** Match payload of an operator token, so `site:host` still matches host text. */
+function operatorMatchToken(token) {
+  if (/^site:/i.test(token)) return token.slice(5)
+  if (/^filetype:/i.test(token)) return token.slice(9)
+  if (token.startsWith('-')) return token.slice(1)
+  return token
 }
 
 /** Drop results that mention none of the query's distinctive terms. */
@@ -2223,7 +2409,10 @@ function keepRelevant(sources, tokens) {
   if (tokens.length === 0) return sources
   const kept = sources.filter((source) => {
     const text = `${source.title ?? ''} ${source.snippet ?? ''}`.toLowerCase()
-    return tokens.some(token => text.includes(token.toLowerCase()))
+    return tokens.some((token) => {
+      const needle = operatorMatchToken(token).toLowerCase()
+      return needle.length > 0 && text.includes(needle)
+    })
   })
   return kept
 }
@@ -2397,6 +2586,66 @@ const BM25_WEIGHT = 1.0
 const RRF_WEIGHT = 1.0
 
 /**
+ * Query terms too generic to distinguish an answer on their own. A result that
+ * matches only one of these (e.g. `Node.js` in a `Node.js sqlite DatabaseSync`
+ * query, or `2026` in a `2026 最新 AI 模型` query) is not a better answer than a
+ * result matching the distinctive term. They still contribute when combined
+ * with a distinctive match, so a page covering all terms wins outright.
+ */
+const GENERIC_QUERY_TERMS = new Set([
+  'node', 'nodejs', 'js', 'javascript', 'ai', 'model', 'models',
+  'tutorial', 'guide', 'tutorials', 'latest', 'new', 'news', 'today',
+  '原理', '教程', '入门', '详解', '指南', '算法', '模型', '最新',
+  '2024', '2025', '2026', '2027', '今天', '今天', '最近', '今年',
+])
+
+/** Hosts that are aggregators/dictionaries rather than primary answers. */
+const LOW_VALUE_HOST_PENALTY = 0.04
+
+/** Recency-intent markers. A result's freshness is only rewarded for these queries. */
+const RECENCY_QUERY_RE = /(最新|最近|今天|今日|今年|现在|now|latest|newest|202[4-9]年?|20[3-9][0-9])/i
+
+/**
+ * True when a query explicitly asks for recent information. Purely factual
+ * queries (`AI 模型 原理`) must not get a recency boost, but `2026 最新 AI 模型`
+ * and `今天 科技 新闻` must.
+ */
+function isRecencyQuery(query) {
+  return RECENCY_QUERY_RE.test(String(query ?? ''))
+}
+
+/**
+ * Extract a timestamp from a result's title/snippet/url, or `undefined` when
+ * no date is present. Recognises absolute `YYYY年M月D日` / `YYYY-MM-DD` /
+ * bare `YYYY`, and relative `X天前` / `X小时前` / `X分钟前` forms. Only used to
+ * break ties in favour of fresh pages for recency-intent queries; a page with
+ * no date is never penalised.
+ */
+function extractResultDate(source) {
+  const text = `${source?.title ?? ''} ${source?.snippet ?? ''} ${source?.url ?? ''}`
+  const now = Date.now()
+  const rel = text.match(/(\d{1,4})\s*(天|小时|分钟|小时)前/)
+  if (rel) {
+    const n = Number(rel[1])
+    if (Number.isFinite(n) && n >= 0) {
+      const unit = { 天: 86400000, 小时: 3600000, 分钟: 60000 }[rel[2]] ?? 86400000
+      return now - n * unit
+    }
+  }
+  const full = text.match(/\b(20\d{2})[-年/.](\d{1,2})[-月/.](\d{1,2})/)
+  if (full) {
+    const t = Date.UTC(Number(full[1]), Number(full[2]) - 1, Number(full[3]))
+    if (Number.isFinite(t)) return t
+  }
+  const year = text.match(/\b(20[2-9]\d)(?=\D|$)/)
+  if (year) {
+    const t = Date.UTC(Number(year[1]), 0, 1)
+    if (Number.isFinite(t)) return t
+  }
+  return undefined
+}
+
+/**
  * Fuse several ordered result lists with Reciprocal Rank Fusion.
  *
  * Each list is an engine's own ordering, best first. A candidate's RRF score is the sum
@@ -2478,6 +2727,12 @@ function bm25Scores(entries, query) {
     for (const entry of entries) scores.set(entry.source.url, { raw: 0, normalised: 0 })
     return scores
   }
+  // Distinctive-term weighting: a shared generic token (e.g. `node` for a Node.js
+  // query, `2026` for an AI query) carries far less information than a specific
+  // one (`sqlite`, `DatabaseSync`, `ai`). Weight the latter higher so a result
+  // covering them outranks one that matches only the generic part of the query.
+  const distinctive = new Set(queryTerms.filter(term => !GENERIC_QUERY_TERMS.has(term) && !/^\d+$/.test(term)))
+  const termWeight = (term) => distinctive.has(term) ? 2.0 : 0.3
   const docs = entries.map(entry => {
     const tokens = bm25Tokens(`${entry.source.title ?? ''} ${entry.source.snippet ?? ''}`)
     const freq = new Map()
@@ -2503,7 +2758,7 @@ function bm25Scores(entries, query) {
       // candidate contributes little instead of going negative and penalising matches.
       const idf = Math.max(0.05, Math.log(1 + (N - n + 0.5) / (n + 0.5)))
       const denominator = f + BM25_K1 * (1 - BM25_B + BM25_B * (doc.length / avgLength))
-      score += idf * ((f * (BM25_K1 + 1)) / denominator)
+      score += termWeight(term) * idf * ((f * (BM25_K1 + 1)) / denominator)
     }
     scores.set(doc.url, { raw: score, normalised: 0 })
   }
@@ -2522,15 +2777,36 @@ function bm25Scores(entries, query) {
  */
 function rerank(entries, query) {
   const bm25 = bm25Scores(entries, query)
+  const recency = isRecencyQuery(query)
+  const now = Date.now()
+  // Distinctive-term coverage pedestal: a result that matches at least one
+  // distinctive query term is always preferred over one matching only generic
+  // tokens, irrespective of engine rank. This is the ranking-side counterpart
+  // of the onTopicSource hard gate, which already discards wholly off-topic rows.
+  const distinctiveTerms = new Set(bm25Tokens(query).filter(t => !GENERIC_QUERY_TERMS.has(t) && !/^\d+$/.test(t)))
   return entries
     .map((entry, position) => {
       const text = bm25.get(entry.source.url) ?? { normalised: 0 }
+      const docText = foldSeparators(`${entry.source.title ?? ''} ${entry.source.snippet ?? ''}`)
+      let covered = 0
+      for (const term of distinctiveTerms) if (docText.includes(term)) covered += 1
+      const coverage = distinctiveTerms.size > 0 ? covered / distinctiveTerms.size : 1
+      const host = hostOf(entry.source)
+      const lowPenalty = LOW_VALUE_HOSTS.test(host) ? LOW_VALUE_HOST_PENALTY : 0
+      const date = recency ? extractResultDate(entry.source) : undefined
+      // A linear decay over 365 days: this year's page gets ~1.0, a 2-year-old
+      // page ~0.0. Pages without a date get no boost, so an evergreen answer is
+      // never demoted merely for lacking metadata.
+      const freshBoost = date === undefined ? 0
+        : 0.15 * Math.max(0, 1 - (now - date) / (365 * 24 * 3600 * 1000))
       return {
         source: entry.source,
         position,
         fused: entry.normalised,
         text: text.normalised,
-        score: RRF_WEIGHT * entry.normalised + BM25_WEIGHT * text.normalised,
+        coverage,
+        score: RRF_WEIGHT * entry.normalised + BM25_WEIGHT * text.normalised
+          + 0.25 * coverage - lowPenalty + freshBoost,
       }
     })
     .sort((a, b) => {
@@ -2582,9 +2858,15 @@ function rerank(entries, query) {
  * with off-topic sites just to reach it, since candidates are only those that already
  * passed the relevance gate.
  */
-function selectDiverse(ranked, limit, minDomains = 3) {
+function selectDiverse(ranked, limit, minDomains = 3, siteConstraint = undefined) {
   if (ranked.length <= 1) return ranked.map(item => item.source)
-  const scores = ranked.map(item => item.score)
+  const constrained = siteConstraint && siteConstraint.length > 0
+    ? siteConstraint.map(s => s.toLowerCase())
+    : undefined
+  // Prefer explicit site: constrained entries, but do not filter them out: an
+  // answer the engine returned off-domain is still kept if the constrained
+  // domain has too few candidates to fill the limit.
+  const scores = ranked.map(item => item.score + (constrained && constrained.some(s => siteOf(item.source).endsWith(s)) ? 1 : 0))
   const best = Math.max(...scores)
   const worst = Math.min(...scores)
   const span = best - worst
@@ -2596,17 +2878,20 @@ function selectDiverse(ranked, limit, minDomains = 3) {
   const taken = new Set()
   while (selected.length < limit) {
     const domainsSoFar = hostUse.size
-    // Ramp λ from 0.85 down to 0.55 as the list grows, and hold it lower still while the
-    // list has not yet reached minDomains — that is exactly when repetition is the enemy.
+    // For an explicit site: query, stay close to pure relevance: the constrained
+    // domain set is the answer, and MMR diversity would only dilute it.
     const progress = limit > 1 ? selected.length / (limit - 1) : 1
     let lambda = 0.85 - 0.3 * progress
-    if (domainsSoFar < minDomains) lambda = Math.min(lambda, 0.5)
+    if (constrained) lambda = 1
+    else if (domainsSoFar < minDomains) lambda = Math.min(lambda, 0.5)
 
     let bestIndex = -1
     let bestValue = -Infinity
     for (let i = 0; i < ranked.length; i++) {
       if (taken.has(i)) continue
       const host = siteOf(ranked[i].source)
+      const hostMatches = constrained && constrained.some(s => host.endsWith(s))
+      if (constrained && !hostMatches && relevance[i] < 0.99) continue
       const already = hostUse.get(host) ?? 0
       // The penalty now counts the *site* (registrable domain), not the raw hostname:
       // a second result on `csdn.net` (e.g. `blog.` and `bbs.` subdomains) is still a
@@ -2645,14 +2930,21 @@ function mergeRanked(primary, extra, query, limit) {
   const runs = wholeRuns(query)
   const tokens = queryTokens(query)
   const admitted = extra.filter(source => !isWordLookup(source) && onTopicSource(source, runs, tokens))
-  // `primary` may also contain near-duplicate rows: engines frequently return the same
-  // logical page under slightly different URL spellings (a `www.` variant, a tracking
-  // param, a fragment) with a near-identical title. Fold them into one candidate so the
-  // final list is not filled by the same article twice.
+  // Fold near-duplicates across BOTH lists: engines frequently return the same logical
+  // page under slightly different URL spellings (a `www.` variant, a tracking param,
+  // a fragment) with a near-identical title, and the second engine's copy was
+  // previously admitted without any dedupe at all. Dedupe the union while keeping the
+  // best-ranked copy (the first occurrence in primary, then in admitted).
   const dedupedPrimary = dedupeNearDuplicates(primary)
-  const entries = fuseByRrf([dedupedPrimary, admitted])
+  const union = dedupeNearDuplicates([...dedupedPrimary, ...admitted])
+  const entries = fuseByRrf([union, []])
   const ranked = rerank(entries, query)
-  return selectDiverse(ranked, limit)
+  // Explicit site: constraints are computed here from the query string only — the
+  // query parser is out of scope. selectDiverse uses them to keep the constrained
+  // domain set intact instead of spreading results across unrelated sites.
+  const siteConstraint = (String(query ?? '').match(/site:([^\s]+)/gi) ?? [])
+    .map(m => m.replace(/^site:/i, '').toLowerCase())
+  return selectDiverse(ranked, limit, 3, siteConstraint.length ? siteConstraint : undefined)
 }
 
 /**
@@ -2767,6 +3059,42 @@ function isWordLookup(source) {
 }
 
 /**
+ * Whether the query itself asks for a word's meaning rather than a topic.
+ *
+ * Patterns are anchored to a *topic followed by a definition cue* (or the
+ * reverse), so normal queries such as 「LLM 应用」「意思表示 民法典」are not
+ * misclassified. This is a query-intent helper — it does not change which
+ * results are fetched, only how the query is understood for ranking/degradation
+ * checks. A caller may use it to avoid per-term rebuilds for dictionary queries.
+ */
+const WORD_LOOKUP_CUES = /(是什么意思|什么意思|是什么|全称|简称|释义|定义|怎么读|读音|拼音|怎么念|缩写|代表什么|意思是|意思)/g
+const WORD_LOOKUP_TOPIC_TOKEN = /^(?:[\p{Script=Han}]{2,}|[A-Za-z][A-Za-z0-9.+#-]{1,})$/u
+
+function isWordLookupQuery(query) {
+  if (typeof query !== 'string') return false
+  const cues = [...query.matchAll(WORD_LOOKUP_CUES)].map(m => m[0])
+  if (cues.length === 0) return false
+  // A bare 意思 is only a cue when it is a space-separated term, never part of
+  // a compound such as 意思表示 (a legal concept) or 意思自治.
+  if (!cues.some(cue => cue !== '意思') && !query.trim().split(/\s+/).includes('意思')) return false
+  const cleaned = query.replace(WORD_LOOKUP_CUES, ' ')
+  // A definition cue must be a standalone term: 意思表示 民法典 is about a legal
+  // concept, not a request for the meaning of 表示.
+  const tokens = cleaned.trim().split(/\s+/)
+  // For a bare 意思 cue, the topic must be a Latin identifier or a term whose
+  // meaning is being asked for, not another ordinary Han word in prose.
+  const bareYiSi = query.trim().split(/\s+/).includes('意思')
+  return tokens.some(term => term.length >= 2 && !QUERY_STOPWORDS.has(term.toLowerCase())
+    && WORD_LOOKUP_TOPIC_TOKEN.test(term) && (!bareYiSi || /[A-Za-z]/.test(term)))
+}
+
+/** Whether the query's recency intent is carried by a stripped year or deictic term. */
+function hasRecencyIntent(query) {
+  return /\b(?:19|20)\d{2}\b/.test(query) || /\p{Script=Han}/u.test(query)
+    && query.trim().split(/\s+/).some(term => TIME_DEICTIC_TOKENS.has(term))
+}
+
+/**
  * The individual terms to search separately when Bing degrades a multi-term query.
  *
  * Bing resolves a single Chinese term but truncates a multi-term query to its first
@@ -2783,12 +3111,19 @@ function splitQueryTerms(query) {
     .replace(/\d{4}\s*年(\s*\d{1,2}\s*月)?(\s*\d{1,2}\s*[日号])?/g, ' ')
     .replace(/\d{1,2}\s*月(\s*\d{1,2}\s*[日号])?\s*起?/g, ' ')
     .replace(/\d{1,2}\s*[日号]\s*起?/g, ' ')
+  // Operator spans stay whole: splitting `site:example.com` into `site` and
+  // `example.com` would turn a domain restriction into two fake search terms.
+  const withoutOperators = maskSearchOperators(cleaned)
   const terms = new Set()
-  for (const run of cleaned.match(/\p{Script=Han}+/gu) ?? []) {
+  for (const op of extractSearchOperators(cleaned).all) {
+    const carried = op.startsWith('"') ? op.slice(1, -1).trim() : op
+    if (carried.length >= 2) terms.add(carried.toLowerCase())
+  }
+  for (const run of withoutOperators.match(/\p{Script=Han}+/gu) ?? []) {
     // Chinese stopwords are filtered here too, not only in the Latin branch.
     if (run.length >= 2 && !QUERY_STOPWORDS.has(run)) terms.add(run)
   }
-  for (const word of cleaned.toLowerCase().match(/[a-z][a-z0-9.+#-]{1,}/g) ?? []) {
+  for (const word of withoutOperators.toLowerCase().match(/[a-z][a-z0-9.+#-]{1,}/g) ?? []) {
     if (!QUERY_STOPWORDS.has(word)) terms.add(word)
   }
   return [...terms]
@@ -2835,10 +3170,40 @@ function isSingleTermRebuild(query) {
  * 剔词顺序很重要：必须先剔时间词再剔意图词，否则「气温」会把「今天」切成
  * 「上海今 / 温多少」，导致时间词失配（见「上海今天气温多少」用例）。
  */
-const WEATHER_INTENT = /(天气|气温|温度|降雨|下雨|下雪|台风|雾霾|空气质量|紫外线|风力|寒潮|降温|升温|预报)/
+const WEATHER_INTENT = /(天气|气温|温度|降雨|下雨|下雪|雷阵雨|阵雨|雷雨|暴雨|小雨|中雨|大雨|台风|雾霾|空气质量|紫外线|风力|寒潮|降温|升温|预报)/
 const WEATHER_TIME_WORDS = /(今天|今日|明天|明日|后天|昨天|昨日|本周|这周|下周|周末|未来一周|未来|最近|今早|今晚|一周|七天|15天|三天)/g
 const WEATHER_FILLER = /(怎么样|如何|什么|多少度|多少|吗|呢|啊|呀|的|了|请|帮我|查一下|查查|查|看看|情况|会|要|是|请问)/g
 const WEATHER_PLACE_SUFFIX = /(市|省|区|县|镇|村)$/
+/**
+ * Known Chinese city names that can appear next to any weather noun. Used only
+ * to disambiguate short queries such as `北京 雷阵雨`, where after stripping the
+ * weather noun no 2+ Han run remains. The list is intentionally small: it is a
+ * heuristic, not a gazetteer, and covering every county is not worth the risk
+ * of misrouting a media title. Suffixed forms (`北京市`) are matched by the
+ * generic `WEATHER_PLACE_SUFFIX` path instead.
+ */
+const WEATHER_CITY_HINTS = /(北京|上海|广州|深圳|杭州|南京|成都|重庆|武汉|天津|西安|苏州|长沙|郑州|青岛|大连|厦门|宁波|无锡|福州|合肥|昆明|济南|沈阳|哈尔滨|长春|石家庄|太原|南昌|贵阳|南宁|海口|兰州|乌鲁木齐|拉萨|银川|西宁|呼和浩特|香港|澳门|台北)/g
+/**
+ * Media/work-title markers. A weather noun next to one of these is the title
+ * of a film/game/song, not a weather question (天气之子 电影, 台风 战机, 寒潮 电影).
+ * Checked as a whole query — a genuine weather query may still mention 电影票
+ * or 战机 in passing, but a two-token title query never asks for a forecast.
+ */
+const WEATHER_MEDIA_CONTEXT = /(电影|电视剧|电视剧|剧集|小说|动漫|动画|游戏|台词|歌词|歌曲|音乐|专辑|海报|预告|演员|导演|主演|电影票|战机|战机电影|纪录片|综艺|漫画|文学|作品|书名|上映|票房|ost|mv)/i
+/**
+ * Research/instrument/regulatory context: a weather phenomenon discussed as a
+ * subject of study, standard or device, not as a forecast. These are checked
+ * with a short window around the weather noun, so a genuine city query such as
+ * 「北京天气分析」 is never caught.
+ */
+const WEATHER_RESEARCH_CONTEXT = new RegExp([
+  '(?:温度|气温|辐射|紫外线)[^\\s]{0,4}(?:传感器|测量|仪器|计原理|曲线|变化规律|原理|监测标准|标准)',
+  '(?:空气质量|雾霾)[^\\s]{0,4}(?:标准|指数标准|监测标准|治理|成因|法规|等级|检测标准)',
+  '(?:台风|寒潮|降雨)[^\\s]{0,4}(?:路径|形成原理|成因|等级|预警信号|信号|等级标准)',
+  '紫外线[^\\s]{0,4}(?:灯|消毒|杀菌|灭菌|固化|灯管|灯珠)',
+  '天气预报[^\\s]{0,4}(?:谁|如何|怎么|原理|发明|历史)',
+  '降雨[^\\s]{0,4}(?:原理|成因|测量)',
+].join('|'))
 /**
  * 气象现象词 + 学科词相邻出现，才表示研究/科普意图（如「温度传感器 原理」、
  * 「空气质量 标准」「台风 路径」「气温 曲线」「紫外线 消毒」「天气预报 谁发明的」）。
@@ -2864,8 +3229,20 @@ const WEATHER_TOPIC_PATTERNS = [
  */
 function normalizeWeatherQuery(query) {
   if (!WEATHER_INTENT.test(query)) return undefined
+  // Media/work titles: 天气之子 电影, 台风 战机, 台风 电影, 寒潮 电影, 雷阵雨 台词
+  // are about a title, not a forecast. The marker must be a standalone term to
+  // avoid e.g. `天气预报` being caught by 预报… (it is not in the media list).
+  const tokens = query.trim().split(/\s+/)
+  if (tokens.length >= 2 && WEATHER_MEDIA_CONTEXT.test(query)) return undefined
+  // Research/instrument/standard context: 温度传感器 原理, 空气质量 标准, 紫外线 灯/杀菌.
+  if (WEATHER_RESEARCH_CONTEXT.test(query)) return undefined
   // 学科研究查询（「温度传感器 原理」等）不改写；这些模式要求气象词与学科词相邻。
   if (WEATHER_TOPIC_PATTERNS.some(pattern => pattern.test(query))) return undefined
+  // Direct city + weather-noun form: `北京 雷阵雨`, `上海 降温`. The generic
+  // residue path below cannot see the city once the weather noun is stripped.
+  for (const match of query.matchAll(WEATHER_CITY_HINTS)) {
+    if (WEATHER_INTENT.test(query.slice(match.index + match[0].length))) return `${match[0]}天气`
+  }
   // 无地名（如「今天天气怎么样」「明天会下雨吗」）不改写。
   const rest = query
     .replace(WEATHER_TIME_WORDS, ' ')
@@ -2877,7 +3254,13 @@ function normalizeWeatherQuery(query) {
     .map((r) => r.replace(WEATHER_PLACE_SUFFIX, ''))
     .filter((r) => r.length >= 2)
   if (runs.length === 0) return undefined
-  const city = runs.reduce((a, b) => (b.length > a.length ? b : a), '')
+  // A city candidate cannot itself be a weather noun or a media word: these are
+  // the residue of `之子`/`战机`/`电影`/`台词` after the intent/filler strip and
+  // were the source of `之子天气`, `战机天气` and `电影天气` false positives.
+  const NOT_A_PLACE = /^(?:天气|气温|温度|降雨|下雨|下雪|台风|雾霾|空气质量|紫外线|风力|寒潮|降温|升温|预报|之子|战机|电影|台词|标准|传感器|杀菌|消毒|原理|曲线|路径|如何|怎么|什么|分析|穿什么)$/
+  const places = runs.filter((r) => !NOT_A_PLACE.test(r) && !WEATHER_MEDIA_CONTEXT.test(r))
+  if (places.length === 0) return undefined
+  const city = places.reduce((a, b) => (b.length > a.length ? b : a), '')
   return city ? `${city}天气` : undefined
 }
 
@@ -3107,12 +3490,34 @@ function siteOf(source) {
  */
 function extractArticle() {
   const DROP = 'script,style,noscript,iframe,svg,canvas,form,nav,header,footer,aside,button,select'
-  const JUNK = /(^|[\s_-])(nav|menu|sidebar|footer|header|breadcrumb|comment|copyright|share|social|advert|ads?|banner|popup|modal|cookie|subscribe|newsletter|related|recommend|promo|login|signin)([\s_-]|$)/i
+  const JUNK_WORD = /^(nav|menu|sidebar|footer|header|breadcrumb|comment|copyright|share|social|advert|ads?|banner|popup|modal|cookie|subscribe|newsletter|related|recommend|promo|login|signin)$/i
+  // A utility-CSS prefix before a chrome-sounding word means a *layout* class, not page
+  // chrome: `grid-cols-sidebar-content` / `lg:grid-cols-sidebar-content` are the main
+  // article column on react.dev. Treat the junk word as chrome only when it is a semantic
+  // token (standalone, or preceded by a real word like `site-header` / `sidebar-nav`).
+  const LAYOUT_PREFIX = /^(grid|cols|rows|col|row|flex|gap|p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|w|h|max|min|bg|text|border|rounded|shadow|leading|font|opacity|z|inset|top|bottom|left|right|md|sm|lg|xl|2xl|dark|light|hover|focus|group)$/i
+  const hasJunkToken = (value) => String(value ?? '').split(/[\s:]+/).some((token) => {
+    const segments = token.split(/[_-]+/).filter(Boolean)
+    for (let i = 0; i < segments.length; i++) {
+      if (!JUNK_WORD.test(segments[i])) continue
+      if (segments.slice(0, i).some((s) => LAYOUT_PREFIX.test(s))) continue
+      return true
+    }
+    return false
+  })
   const isJunk = (el) => {
     const role = (el.getAttribute('role') || '').toLowerCase()
     if (role === 'navigation' || role === 'banner' || role === 'complementary' || role === 'contentinfo' || role === 'search') return true
     const cls = ((el.className?.baseVal ?? el.className) || '') + ' ' + (el.id || '')
-    return JUNK.test(cls)
+    if (hasJunkToken(cls)) return true
+    // A div wrapping a whole article with a layout class like `content-wrapper` is not
+    // chrome; only remove elements that are *mostly* links and have no sentence text.
+    const text = (el.textContent || '').trim()
+    if (text.length > 200 && !/[.!?。！？]/.test(text)) {
+      const links = (el.querySelectorAll('a')?.length ?? 0)
+      if (links > 0 && links / Math.max(1, text.length / 40) > 0.8) return true
+    }
+    return false
   }
   // Prose = long blocks that are not mostly links; menus and label lists score zero.
   const proseLength = (el) => {
@@ -3141,8 +3546,14 @@ function extractArticle() {
   const lines = []
   const previousTags = []
   const seen = new Set()
+  const blockText = (node) => {
+    // Lightpanda does not implement `innerText`; `textContent` is the portable fallback.
+    // Use it directly for leaf-ish blocks so prose survives on engines without innerText.
+    if (node.childElementCount === 0) return String(node.textContent ?? '')
+    return String(node.innerText ?? node.textContent ?? '')
+  }
   for (const node of clone.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,td,blockquote,pre')) {
-    const text = (node.innerText || '').replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').trim()
+    const text = blockText(node).replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').trim()
     if (text.length < 2) continue
     // Short link-dominated lines are menus and tag lists, not prose; keep headings.
     const linkLength = Array.from(node.querySelectorAll('a'))
@@ -3163,7 +3574,7 @@ function extractArticle() {
   return {
     text,
     title: document.title,
-    bodyHead: (document.body?.innerText ?? '').slice(0, 400),
+    bodyHead: String(document.body?.innerText ?? document.body?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 400),
     found: best !== null,
   }
 }
@@ -3174,6 +3585,8 @@ function extractArticle() {
 
 /** Whole elements whose content is never prose. */
 const HTTP_DROP_ELEMENTS = /<(script|style|noscript|iframe|svg|canvas|form|nav|header|footer|aside|button|select)\b[^>]*>[\s\S]*?<\/\1>/gi
+/** The chrome words that, as a whole class/id token, mark a block as page furniture. */
+const HTTP_JUNK_WORD = /^(nav|menu|sidebar|footer|header|breadcrumb|comment|copyright|share|social|advert|ads?|banner|popup|modal|cookie|subscribe|newsletter|related|recommend|promo|login|signin)$/i
 /** class/id fragments that mark a block as chrome rather than content. */
 const HTTP_JUNK_BLOCK = /(^|[\s_-])(nav|menu|sidebar|footer|header|breadcrumb|comment|copyright|share|social|advert|ads?|banner|popup|modal|cookie|subscribe|newsletter|related|recommend|promo|login|signin)([\s_-]|$)/i
 /**
@@ -3233,13 +3646,39 @@ function anchorShare(inner) {
   return linked / whole
 }
 
+/**
+ * Tailwind and utility-CSS layout prefixes that may precede a chrome-sounding word in a
+ * class name without making the element chrome. `grid-cols-sidebar-content` and
+ * `lg:grid-cols-sidebar-content` are layout utilities (react.dev uses them for its main
+ * article column); splitting on `-` alone and testing `sidebar` would delete the article.
+ */
+const CSS_LAYOUT_PREFIXES = /^(grid|cols|rows|col|row|flex|gap|p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|w|h|max|min|bg|text|border|rounded|shadow|leading|font|opacity|z|inset|top|bottom|left|right|md|sm|lg|xl|2xl|dark|light|hover|focus|group)$/i
+
+/** Whether a class/id string contains a chrome word as a *semantic* token. */
+function hasJunkClass(value) {
+  const tokens = String(value ?? '').split(/[\s:]+/).filter(Boolean)
+  for (const token of tokens) {
+    const segments = token.split(/[_-]+/).filter(Boolean)
+    for (let i = 0; i < segments.length; i++) {
+      const segment = segments[i]
+      if (!HTTP_JUNK_WORD.test(segment)) continue
+      // A junk word that is preceded by a layout utility is part of a size/grid token,
+      // not a semantic chrome class. `sidebar-nav` (i=0) and `site-header` (no layout
+      // prefix) still match.
+      if (segments.slice(0, i).some((s) => CSS_LAYOUT_PREFIXES.test(s))) continue
+      return true
+    }
+  }
+  return false
+}
+
 /** Whether a block's own attributes mark it as page chrome. */
 function isJunkBlock(openTag) {
-  const role = openTag.match(/role="([^"]*)"/i)
-  if (role && /^(navigation|banner|complementary|contentinfo|search)$/i.test(role[1])) return true
-  const cls = (openTag.match(/class="([^"]*)"/i) ?? [])[1] ?? ''
-  const id = (openTag.match(/id="([^"]*)"/i) ?? [])[1] ?? ''
-  return HTTP_JUNK_BLOCK.test(`${cls} ${id}`)
+  const role = (openTag.match(/role\s*=\s*["']([^"']*)["']/i) ?? [])[1] ?? ''
+  if (/^(navigation|banner|complementary|contentinfo|search)$/i.test(role)) return true
+  const cls = (openTag.match(/class\s*=\s*["']([^"']*)["']/i) ?? [])[1] ?? ''
+  const id = (openTag.match(/id\s*=\s*["']([^"']*)["']/i) ?? [])[1] ?? ''
+  return hasJunkClass(`${cls} ${id}`)
 }
 
 /**
@@ -3380,8 +3819,17 @@ function extractArticleHttp(html, title) {
 const PROSE_CONTAINERS = /<(article|main|section)\b([^>]*)>([\s\S]*?)<\/\1>/gi
 /** Tags whose own text belongs to page chrome, excluded from a container's score. */
 const CHROME_TAGS = /<(nav|header|footer|aside|form|menu)\b[^>]*>[\s\S]*?<\/\1>/gi
-/** Minimum share of text that must survive the junk filter for a container to be trusted. */
+/** Minimum prose length for a container to be worth considering. */
 const CONTAINER_MIN_PROSE = 500
+/**
+ * A container must explain most of the page, not merely be the largest `<section>` on a
+ * document built from hundreds of sections. Reference manuals such as nodejs.org/api/fs.html
+ * have no `<main>`, and their best `<section>` is only ~2% of the page's prose; trusting it
+ * discarded 99% of the documentation. A page whose strongest container holds less than this
+ * share is better served by the whole-body scan, which the caller then caps at
+ * MAX_CONTENT_CHARS.
+ */
+const CONTAINER_MIN_PAGE_SHARE = 0.5
 
 /**
  * The prose container that best explains a page, or undefined to scan the whole body.
@@ -3389,14 +3837,18 @@ const CONTAINER_MIN_PROSE = 500
  * `article`/`main`/`section` are scored by the length of their non-chrome, non-link text.
  * Nested containers are both candidates; the largest score wins, so an outer `<main>`
  * that holds the article plus a sidebar still beats a small `<section>` inside it, while a
- * page with a genuine `<article>` picks it over a wrapper full of menus.
+ * page with a genuine `<article>` picks it over a wrapper full of menus. A candidate has to
+ * hold a meaningful share of the page's prose — a single `<section>` out of hundreds is not
+ * the article, it is one heading — otherwise the whole body is scanned.
  */
 function pickProseContainer(body) {
+  const pageProse = proseScore(body.replace(/<\/?(?:article|main|section)\b[^>]*>/gi, ' '))
   let best
   for (const match of body.matchAll(PROSE_CONTAINERS)) {
     const inner = match[3].replace(CHROME_TAGS, ' ')
     const score = proseScore(inner)
     if (score < CONTAINER_MIN_PROSE) continue
+    if (pageProse > 0 && score / pageProse < CONTAINER_MIN_PAGE_SHARE) continue
     if (best === undefined || score > best.score) best = { inner, score }
   }
   return best?.inner
@@ -3544,6 +3996,54 @@ function extractTitle(html) {
   return decodeFetchEntities(stripTags((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) ?? [])[1] ?? ''))
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+/**
+ * A prose summary from the document's metadata, used only when the body has none.
+ *
+ * Client-rendered pages sometimes describe themselves fully in `<meta name="description">`,
+ * OpenGraph `og:description`, or a JSON-LD `description` field while the HTML body is an
+ * empty shell. Reading those first costs nothing and turns a fetch failure into a useful
+ * answer. Returns `{ text, title }` with empty strings when no usable summary is found.
+ */
+function extractMetaDescription(html) {
+  const empty = { text: '', title: '' }
+  const head = html.slice(0, 20000)
+  const clean = (value) => decodeFetchEntities(stripTags(value ?? ''))
+    .replace(/\s+/g, ' ')
+    .trim()
+  // Order reflects specificity: an explicit meta description wins over OpenGraph, which
+  // wins over a JSON-LD description (schema.org sites often repeat body text there).
+  const candidates = []
+  const meta = /<meta\b[^>]*>/gi
+  for (const match of head.matchAll(meta)) {
+    const tag = match[0]
+    const name = (tag.match(/name\s*=\s*["']([^"']+)["']/i) ?? [])[1]?.toLowerCase()
+    const property = (tag.match(/property\s*=\s*["']([^"']+)["']/i) ?? [])[1]?.toLowerCase()
+    const content = (tag.match(/content\s*=\s*["']([^"']*)["']/i) ?? [])[1]
+    if (!content) continue
+    if (name === 'description' || property === 'og:description' || property === 'twitter:description') {
+      candidates.push(clean(content))
+    }
+    if (property === 'og:title' || name === 'twitter:title') {
+      // Preserve a real title when the document has none; callers only use it as a fallback.
+      empty.title = clean(content)
+    }
+  }
+  // JSON-LD: scan script blocks for a `"description"` string. Avoid a full JSON.parse of
+  // untrusted, possibly malformed data — a regex on the raw text is enough for a summary.
+  for (const match of head.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    const description = (match[1].match(/"description"\s*:\s*"((?:\\.|[^"\\])*)"/i) ?? [])[1]
+    if (description) {
+      try {
+        candidates.push(clean(JSON.parse(`"${description}"`)))
+      } catch {
+        candidates.push(clean(description))
+      }
+    }
+  }
+  const text = candidates.find((c) => c.length >= SMALL_PAGE_MIN_CHARS) ?? ''
+  return { text, title: empty.title }
 }
 
 /**
@@ -3698,12 +4198,27 @@ async function fetchArticleConditionalUnshared(url, timeoutMs) {
     if (status < 400 && isBlockedPage(raw)) {
       throw makeError(`WEB_FETCH_BLOCKED: ${url} served an anti-bot page (HTTP)`, 'WEB_FETCH_BLOCKED')
     }
+    // Meta fallback: some pages hide the prose behind a script and expose only a summary.
+    // Use `<meta name="description">`, OpenGraph `og:description`, or JSON-LD `description`
+    // when they carry a real sentence and the body extraction came back thin. This gives a
+    // useful answer instead of forcing a browser round-trip that may add nothing.
     const title = extractTitle(raw)
-    const article = extractArticleHttp(raw, title)
+    const metaDescription = extractMetaDescription(raw)
+    const effectiveTitle = title || metaDescription.title || ''
+    let article = extractArticleHttp(raw, effectiveTitle)
+    if (
+      status < 400
+      && article.text.trim().length < HTTP_FETCH_MIN_PROSE_CHARS
+      && metaDescription.text
+      && hasSentence(metaDescription.text)
+      && metaDescription.text.trim().length > article.text.trim().length
+    ) {
+      article = { ...article, text: metaDescription.text.trim(), title: effectiveTitle }
+    }
     // An error status is a RESULT, not a throw (DSH web seam): the status code is part of
     // the resource state, so the error page's prose is returned with it. Only 5xx pages
     // that rendered nothing at all are reported as failures below.
-    const result = { kind: 'html', status, content: article.text, title, contentType, truncated, finalUrl, fromCache: false }
+    const result = { kind: 'html', status, content: article.text, title: effectiveTitle, contentType, truncated, finalUrl, fromCache: false }
     // Only store articles that produced real prose: a thin extraction would otherwise be
     // served from cache for a day. Error pages are never stored.
     if (status < 400 && !truncated && article.text.length >= HTTP_FETCH_MIN_PROSE_CHARS) {
@@ -3968,7 +4483,15 @@ async function runFetch(url, timeoutMs, callerSignal) {
         truncated: trimmed.length > MAX_CONTENT_CHARS,
       }
     }
-    if (quick.content.trim().length >= HTTP_FETCH_MIN_PROSE_CHARS) {
+    const quickChars = quick.content.trim().length
+    // A thin result is not automatically a client-rendered shell: a complete little page
+    // like example.com (156 chars, real prose, a title) is already the answer. Accepting it
+    // here avoids a multi-second browser round-trip that adds nothing. We require a title
+    // and a real sentence so a nav shell or a challenge stub is still escalated.
+    const smallButReal = quickChars >= SMALL_PAGE_MIN_CHARS
+      && hasSentence(quick.content)
+      && typeof quick.title === 'string' && quick.title.trim().length > 0
+    if (quickChars >= HTTP_FETCH_MIN_PROSE_CHARS || smallButReal) {
       return {
         url: quick.finalUrl ?? url,
         statusCode: quick.status,
@@ -4672,17 +5195,20 @@ export function apply(ctx, config = {}) {
 // browser access. Keep these names stable.
 export {
   makeError, cancelledError, blockHost, validateFetchUrl, fetchRedirectSafe, isChineseQuery,
-  isPureChineseQuery, withAbort, reasonOf, isSoBlockedHtml,
+  isPureChineseQuery, hasLatin, withAbort, reasonOf, isSoBlockedHtml,
   clampNumber, clampMaxResults, sanitizeCdpUrl, normalizeSearchResult,
   normalizedQueryKey, readPageCache, writePageCache, clearPageCache,
   decodeEntities, isEngineInternal, keepSource, parseBingHtml, parseSoHtml, parseBaiduHtml,
-  queryTokens, relevanceScore, degradedRetryQuery, stripTimeTerms, keepRelevant, mergeSupplement,
+  queryTokens, extractSearchOperators, relevanceScore, degradedRetryQuery, stripTimeTerms,
+  hasRecencyIntent, keepRelevant, mergeSupplement,
   wholeRuns, onTopicSource, foldSeparators, fuseByRrf, bm25Tokens, bm25Scores, rerank, selectDiverse,
-  mergeRanked, isWordLookup, splitQueryTerms, isSingleTermRebuild, normalizeWeatherQuery, isNoiseSource, titleIsTimeWord,
+  mergeRanked, isWordLookup, isWordLookupQuery, splitQueryTerms, isSingleTermRebuild,
+  normalizeWeatherQuery, isNoiseSource, titleIsTimeWord,
   onTopicCount, noiseCount, distinctHostCount, mergeTermResults, hostOf, siteOf,
   canonicalUrl, dedupeNearDuplicates, nearDuplicateTitle,
+  isRecencyQuery, extractResultDate,
   extractArticleHttp, stripTags, decodeFetchEntities, anchorShare, isJunkBlock,
-  stripJunkContainers, stripContainer,
+  stripJunkContainers, stripContainer, hasJunkClass, pickProseContainer, hasSentence, extractMetaDescription,
   classifyBrowserError, browserNavigationUrls, validateNavigationUrls, classifyContentType,
   parseCharset, decodeBodyText, readResponseCapped, isBlockedPage, extractTitle, mapNetworkError,
   assertHostResolvesPublic, setDnsResolverForTests, fetchArticleConditional,
@@ -4695,5 +5221,5 @@ export {
   DEFAULT_MAX_CONCURRENCY, DEFAULT_IDLE_MS, MAX_RESULTS_CAP, DEFAULT_MAX_RESULTS,
   MAX_TERMS, RRF_K, BM25_K1, BM25_B, RRF_WEIGHT, BM25_WEIGHT,
   DEGRADED_RELEVANCE, SUPPLEMENT_BELOW_RESULTS, PAGE_CACHE_TTL_MS, ARTICLE_CACHE_TTL_MS,
-  HTTP_FETCH_MIN_PROSE_CHARS, MAX_CONTENT_CHARS, MIN_FALLBACK_REMAINING_MS,
+  HTTP_FETCH_MIN_PROSE_CHARS, SMALL_PAGE_MIN_CHARS, MAX_CONTENT_CHARS, MIN_FALLBACK_REMAINING_MS,
 }

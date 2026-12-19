@@ -1,3 +1,4 @@
+import './setup-cache.mjs'
 /**
  * Offline unit tests for the DSH seam compatibility workstream.
  *

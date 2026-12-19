@@ -1,3 +1,4 @@
+import './setup-cache.mjs'
 /**
  * Page-cache and cache-key tests. WEB_SEARCH_CACHE_DB must point at a throwaway
  * SQLite file so the suite never touches the user's ~/.cache — set before the

@@ -1,3 +1,4 @@
+import './setup-cache.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHarness, stubFetch } from './helpers.mjs'

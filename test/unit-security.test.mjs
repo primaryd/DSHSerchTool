@@ -1,3 +1,4 @@
+import './setup-cache.mjs'
 /**
  * Security & fetch-correctness unit tests (offline).
  *

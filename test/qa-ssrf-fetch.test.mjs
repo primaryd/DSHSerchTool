@@ -1,3 +1,4 @@
+import './setup-cache.mjs'
 /**
  * SSRF / URL validation and fetch-leg security tests: the private/local/metadata/IPv6/
  * encoded-IP table, redirect chains that escape to private space, non-2xx handling,

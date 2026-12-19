@@ -1,3 +1,4 @@
+import './setup-cache.mjs'
 /**
  * Offline tests for the cache and concurrency layer: single-flight coalescing, cache
  * identity, TTL, LRU eviction, the SQLite roundtrip, clear semantics and slot accounting.

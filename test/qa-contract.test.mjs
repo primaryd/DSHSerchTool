@@ -1,3 +1,4 @@
+import './setup-cache.mjs'
 /**
  * Provider/plugin contract tests: registration, available(), error codes, result
  * shapes, dedupe/truncation, cancellation, tool execute + render, dispose.

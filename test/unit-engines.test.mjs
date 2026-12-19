@@ -1,3 +1,4 @@
+import './setup-cache.mjs'
 /**
  * Unit tests for the engine-adapters scope: Bing query localization, URL/header
  * selection, redirect unwrapping, URL canonicalization, entity decoding, and the
@@ -24,12 +25,15 @@ const uniqueEnQuery = (base) => `${base} ${process.pid} ${Date.now()}`
  * Bing locale selection
  * ------------------------------------------------------------------ */
 
-test('bingEnsearch selects the Chinese index only for pure Chinese and short English', () => {
+test('bingEnsearch selects the Chinese index for any Han query and short English', () => {
   // Pure Chinese stays on the Chinese index.
   assert.equal(bingEnsearch('决策树 算法'), '0')
   assert.equal(bingEnsearch('北京天气'), '0')
-  // Mixed Latin + Han goes international, preserving the Latin anchor.
-  assert.equal(bingEnsearch('决策树 algorithm'), '1')
+  // Mixed Latin + Han stays on the Chinese index: live probes showed
+  // ensearch=1 + en-US turns "2026 最新 AI 模型" and "site:..." into unrelated
+  // English pages, while ensearch=0 + zh-CN keeps the Han anchors on-topic.
+  assert.equal(bingEnsearch('决策树 algorithm'), '0')
+  assert.equal(bingEnsearch('2026 最新 AI 模型'), '0')
   // Short English (≤3 words) uses the Chinese index's English corpus, which
   // measured better for generic 3-word queries such as "machine learning tutorial".
   assert.equal(bingEnsearch('machine learning tutorial'), '0')
@@ -53,7 +57,7 @@ test('bingSearchUrl builds the correct index switch, encoding and paging', () =>
 
 test('searchAcceptLanguage matches the selected Bing index', () => {
   assert.equal(searchAcceptLanguage('决策树 算法'), 'zh-CN,zh;q=0.9,en;q=0.8')
-  assert.equal(searchAcceptLanguage('决策树 algorithm'), 'en-US,en;q=0.9,zh-CN;q=0.8')
+  assert.equal(searchAcceptLanguage('决策树 algorithm'), 'zh-CN,zh;q=0.9,en;q=0.8')
   // The header follows the query language, not the index switch: an English
   // query keeps en-US even when the ≤3-word rule routes it through ensearch=0.
   assert.equal(searchAcceptLanguage('machine learning tutorial'), 'en-US,en;q=0.9,zh-CN;q=0.8')

@@ -1,3 +1,4 @@
+import './setup-cache.mjs'
 /**
  * Query normalisation, weather rewrite, term splitting, relevance/rerank/merge,
  * word-lookup detection and noise filters.

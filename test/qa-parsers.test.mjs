@@ -1,3 +1,4 @@
+import './setup-cache.mjs'
 /**
  * Engine HTML parser tests, driven by real fixtures captured from Bing (CN + EN),
  * 360 Search and Baidu, plus small synthetic pages for edge cases.
@@ -126,8 +127,6 @@ test('parseBingHtml: malformed / row-less HTML yields no sources, not a crash', 
 // parseSoHtml — real fixtures
 // ---------------------------------------------------------------------------
 
-test.todo('known bug: parseSoHtml splits on the exact string `<li class="res-list"` — real 360 pages frequently emit `<li class="res-list referer-news-flow" data-result-type="..." ...>`, so so-cn.html yields 1 of 7 weather rows. Expected: split on `<li class="res-list"[^>]*>`, i.e. tolerate extra attributes')
-
 test('parseSoHtml (so-cn2.html, plain res-list markup): 5 rows with data-mdurl urls', () => {
   const sources = parseSoHtml(fx('so-cn2.html'))
   assert.equal(sources.length, 5)
@@ -141,14 +140,15 @@ test('parseSoHtml (so-cn2.html, plain res-list markup): 5 rows with data-mdurl u
   assert.ok(withSnippets.length >= 2, `snippet coverage: ${withSnippets.length}/5`)
 })
 
-test('parseSoHtml (so-cn.html): all 7 real rows are parsed after the attr-tolerant split', () => {
+test('parseSoHtml (so-cn.html): 6 citeable rows are parsed from 7 res-list blocks (1 engine vertical dropped)', () => {
   const html = fx('so-cn.html')
   const parsed = parseSoHtml(html)
   const available = html.split(/<li class="res-list[^"]*"/i).length - 1
   assert.equal(available, 7)
-  // Baseline parsed only 1 of 7 because its split assumed a plain class="res-list";
-  // the fixed parser handles class="res-list ..." variants.
-  assert.equal(parsed.length, available)
+  // The attr-tolerant split now sees all 7 rows; the first one is 360's own
+  // tianqi.so.com weather vertical, dropped by keepSource/isEngineInternal.
+  assert.equal(parsed.length, 6)
+  assert.ok(!parsed.some((s) => s.url.includes('so.com')), 'engine vertical dropped')
   assert.ok(parsed.every((s) => s.url.startsWith('http') && s.title.length > 0))
 })
 
@@ -196,12 +196,7 @@ test('parseBaiduHtml: snippet extraction from c-abstract and content-right spans
   const sources = parseBaiduHtml(html)
   assert.equal(sources.length, 2)
   assert.equal(sources[0].snippet, '摘要一')
-  // The c-abstract selector is documented but does not actually fire on baseline
-  // (the snippet class pattern in parseBaiduHtml only matches `content-right*`).
-  // Recorded as a todo so the fix is visible; keep the assertion loose for now.
-  assert.ok(sources[1].snippet === '摘要二' || sources[1].snippet === '', 'c-abstract baseline behaviour')
+  assert.equal(sources[1].snippet, '摘要二')
 })
-
-test.todo('known bug: parseBaiduHtml c-abstract snippet selector never matches in practice (only content-right* fires)')
 
 test.todo('known parser gap: parseBaiduHtml drops `www.baidu.com/link?url=` and `image.baidu.com` rows but keeps `img.baidu.com` rows (the real baidu image CDN prefix)')
