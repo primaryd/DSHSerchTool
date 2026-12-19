@@ -4222,9 +4222,28 @@ async function fetchArticleConditionalUnshared(url, timeoutMs) {
   // short for the others waiting on it.
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(makeError('WEB_FETCH_TIMEOUT', 'WEB_FETCH_TIMEOUT')), timeoutMs)
+  const attemptSignal = controller.signal
+
+  const fetchOrRetry = async () => {
+    try {
+      return await fetchRedirectSafe(url, { headers, signal: attemptSignal })
+    } catch (error) {
+      // fetchRedirectSafe maps transport errors via mapNetworkError, which sets
+      // `error.cause` to the original node-fetch error (or its cause). A connect-phase
+      // transient (cold TCP/TLS reset, DNS miss) is retried once; everything else
+      // (mapped HTTP errors, redirect-chain failures, caller-aborted) is re-thrown as-is.
+      const original = error?.cause
+      const causeCode = original?.code ?? String(error?.message ?? '')
+      const isTransient = /UND_ERR_CONNECT|ECONNRESET|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ECONNREFUSED/i
+        .test(causeCode)
+      if (!isTransient) throw error
+      return await fetchRedirectSafe(url, { headers, signal: attemptSignal })
+    }
+  }
+
   try {
     validateFetchUrl(url)
-    const response = await fetchRedirectSafe(url, { headers, signal: controller.signal })
+    const response = await fetchOrRetry()
     // The URL actually served, after the redirects that were followed. The DSH fetch
     // contract reports this one, and it is what the caller must cite.
     const finalUrl = response.url && /^https?:/i.test(response.url) ? response.url : url
