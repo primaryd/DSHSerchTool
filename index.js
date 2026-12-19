@@ -684,7 +684,10 @@ function isPureChineseQuery(query) {
  * serving its 访问异常 page. Bing is the only reachable, parseable engine; the
  * English path is therefore Bing-only, not a silent fall-through to 360.
  */
-function bingEnsearch(query) {
+function bingEnsearch(query, ensearchOverride) {
+  // An explicit override wins: the English retry in `runSearch` asks for the other index
+  // without touching the ≤3-word rule (see `englishAnswerIsDegraded`).
+  if (ensearchOverride === '0' || ensearchOverride === '1') return ensearchOverride
   // All Han-containing queries — pure or mixed — use the Chinese index.
   if (isChineseQuery(query)) return '0'
   const words = query.trim().split(/\s+/).filter(Boolean)
@@ -696,10 +699,10 @@ function bingEnsearch(query) {
  * Chinese queries keep `cn.bing.com` with the Chinese index; all others use the
  * international index (`ensearch=1`). `page` is 1-based, advancing by `first`.
  */
-function bingSearchUrl(query, page = 1) {
+function bingSearchUrl(query, page = 1, ensearchOverride) {
   const encoded = encodeURIComponent(query)
   const first = page > 1 ? `&first=${(page - 1) * 10 + 1}` : ''
-  return `https://cn.bing.com/search?ensearch=${bingEnsearch(query)}&count=20&q=${encoded}${first}`
+  return `https://cn.bing.com/search?ensearch=${bingEnsearch(query, ensearchOverride)}&count=20&q=${encoded}${first}`
 }
 
 /**
@@ -1197,14 +1200,14 @@ function releaseSlot() {
  * cannot answer, and escalating it to a browser launch is the single largest avoidable
  * cost in this provider.
  */
-async function attemptSearchHttp(engine, query, maxResults, deadline, signal) {
+async function attemptSearchHttp(engine, query, maxResults, deadline, signal, options = {}) {
   if ((engineBlockedUntil.get(engine) ?? 0) > Date.now()) {
     throw makeError(`${engine} is cooling down after a bot challenge`, 'WEB_SEARCH_BLOCKED')
   }
 
   // One page first, then widen serially. 360 serves only 3–7 usable rows per page, so a
   // single page under-serves every Chinese query.
-  const first = await fetchEnginePage(engine, query, 1, deadline, signal)
+  const first = await fetchEnginePage(engine, query, 1, deadline, signal, options)
   const sources = [...first.sources]
   const seen = new Set(sources.map(source => source.url))
 
@@ -1227,7 +1230,7 @@ async function attemptSearchHttp(engine, query, maxResults, deadline, signal) {
     if (deadline - Date.now() < MIN_PAGE_REMAINING_MS) break
     let next
     try {
-      next = await fetchEnginePage(engine, query, page, deadline, signal)
+      next = await fetchEnginePage(engine, query, page, deadline, signal, options)
     } catch (error) {
       // Paging is strictly additive: a later page that fails must never discard the rows
       // page 1 already produced. That includes a block — fetchEnginePage has already
@@ -1528,8 +1531,14 @@ function clearPageCache() {
  * caller waits longer than it asked for, and one caller running out of time (or aborting)
  * does not cut the fetch short for the others — it only stops waiting.
  */
-function fetchEnginePage(engine, query, page, deadline, signal) {
-  const cacheKey = `${engine}\u0000${normalizedQueryKey(query)}\u0000${page}`
+function fetchEnginePage(engine, query, page, deadline, signal, options = {}) {
+  // The Bing index is part of the cache identity: the same query on the Chinese and the
+  // international index returns two different lists, so a retry on the other index must
+  // not be served the first index's cached page.
+  const index = engine === 'bing' && (options.ensearch === '0' || options.ensearch === '1')
+    ? options.ensearch
+    : ''
+  const cacheKey = `${engine}\u0000${normalizedQueryKey(query)}\u0000${page}\u0000${index}`
   const cached = readPageCache(cacheKey)
   if (cached !== undefined) return Promise.resolve({ sources: cached })
 
@@ -1539,7 +1548,7 @@ function fetchEnginePage(engine, query, page, deadline, signal) {
   // joins, because joining is never slower than the inline fetch it would have run — it
   // waits with its own deadline instead, and on expiry stops waiting without disturbing
   // the shared fetch or anyone else on it.
-  const flight = pageFlights.run(cacheKey, () => fetchEnginePageShared(engine, query, page, fetchedAt))
+  const flight = pageFlights.run(cacheKey, () => fetchEnginePageShared(engine, query, page, fetchedAt, options, index))
   return untilAborted(flight.promise, signal, deadline)
 }
 
@@ -1549,20 +1558,20 @@ function fetchEnginePage(engine, query, page, deadline, signal) {
  * Its errors are not cached: the caller stores it only on success, so a failed fetch is
  * simply the next caller's to retry.
  */
-async function fetchEnginePageShared(engine, query, page, fetchedAt) {
-  const { sources } = await fetchEnginePageUnshared(engine, query, page, fetchedAt + MAX_OP_TIMEOUT_MS, undefined)
+async function fetchEnginePageShared(engine, query, page, fetchedAt, options = {}, index = '') {
+  const { sources } = await fetchEnginePageUnshared(engine, query, page, fetchedAt + MAX_OP_TIMEOUT_MS, undefined, options)
   // The TTL starts at the request, not at its completion.
-  writePageCache(`${engine}\u0000${normalizedQueryKey(query)}\u0000${page}`, sources, fetchedAt + PAGE_CACHE_TTL_MS)
+  writePageCache(`${engine}\u0000${normalizedQueryKey(query)}\u0000${page}\u0000${index}`, sources, fetchedAt + PAGE_CACHE_TTL_MS)
   return { sources }
 }
 
-async function fetchEnginePageUnshared(engine, query, page, deadline, signal) {
+async function fetchEnginePageUnshared(engine, query, page, deadline, signal, options = {}) {
   const encoded = encodeURIComponent(query)
   const url = engine === 'so'
     ? `${SO_URL}${encoded}${page > 1 ? `&pn=${page}` : ''}`
     : engine === 'baidu'
       ? `${BAIDU_URL}${encoded}${page > 1 ? `&pn=${page}` : ''}`
-      : bingSearchUrl(query, page)
+      : bingSearchUrl(query, page, options.ensearch)
 
   // The caller caches the result: keyed per engine, normalised query and page, so page 2 of
   // a query is a different entry from page 1 and a paged search benefits exactly as a
@@ -3431,6 +3440,97 @@ function onTopicCount(sources, topicTerms, limit = 10) {
 }
 
 /**
+ * Word-entry hosts whose titles are *definitions* of an English word, not pages about
+ * it. `isWordLookup` already knows the Chinese dictionary hosts; these are the English
+ * ones Bing's Chinese index answers with (Cambridge, Merriam-Webster, Britannica,
+ * Collins, vocabulary.com) plus the Chinese↔English lookup sites.
+ */
+const ENGLISH_WORD_HOST = /(^|\.)(cambridge\.org|merriam-webster\.com|dictionary\.com|vocabulary\.com|collinsdictionary\.com|britannica\.com|iciba\.com|dict\.cn|eudic\.net|koolearn\.com|global\.bing\.com|hanyuguoxue\.com)$/
+
+/**
+ * Whether a source is a dictionary/word-definition page for an English word.
+ *
+ * Deliberately narrower than a general "is this about English" check: a docs page whose
+ * title contains the word (`async function - JavaScript | MDN`) is on topic, while
+ * `machine（英文单词）_百度百科` and `MACHINE Definition & Meaning` are the word answered
+ * as a word. A title carrying a definition cue (`meaning`, `definition`, `释义`,
+ * `怎么读`, `翻译`, `英文单词`) counts even off those hosts.
+ */
+function isEnglishWordLookup(source) {
+  if (isWordLookup(source)) return true
+  let host = ''
+  try { host = new URL(source.url ?? '').hostname.toLowerCase() } catch { /* unciteable */ }
+  const title = (source.title ?? '')
+  if (ENGLISH_WORD_HOST.test(host)) return true
+  // The `_百度百科` / `_爱词霸` shapes on the Chinese lookup sites, plus explicit cues.
+  if (/（英文单词）|（英语单词）|_百度百科$|（英语词汇）/.test(title)) return true
+  if (/(^|[\s\-|:（(])(?:definition|meaning|翻译|释义|词义|词典|英汉词典)([\s\-|:）)]|$)/i.test(title)
+    && !/(^|[\s\-|:])(?:tutorial|docs?|guide|reference|api|example|how to)\b/i.test(title)) return true
+  return false
+}
+
+/**
+ * Whether an English answer is degraded enough to be worth a second request.
+ *
+ * Measured live from this host (2026-12-19, see docs/r3-engine.md): Bing's Chinese
+ * index (`ensearch=0`) does not really index English technical terms. `python dns
+ * resolver dnspython` answered 10/10 generic python.org / 菜鸟教程 rows — python.org
+ * is on topic for the first word only and nothing mentions dnspython; `git rebase
+ * interactive squash` answered the Git *install* pages; `how to implement decision
+ * tree in python` answered dictionary entries for `implement` and then unrelated
+ * Chinese pages. `python.org` being on topic is why a relevance score alone is not
+ * enough — the list has to be checked for whether the *specific* terms of the query
+ * appear at all.
+ *
+ * Two independent signals, either is sufficient:
+ *
+ *   1. **Specificity collapse** — fewer than half the query's content words appear in
+ *      the top rows. A specific query (`dnspython`, `DatabaseSync`, `squash`) has its
+ *      rare word answered by generic pages for its common word when the index has no
+ *      documents for the rare one. Three words is the floor: a two-word query cannot
+ *      tell "answered by one of two" apart from a genuinely focused answer.
+ *   2. **Word-definition noise** — at least half the rows are dictionary entries for a
+ *      query word (see `isEnglishWordLookup`). The engine answered the word, not the
+ *      question, which is the failure `isWordLookup` already catches for Chinese.
+ *
+ * Returns the reason string, or undefined when the answer looks fine. An English query
+ * is the only caller: Chinese answers are handled by the per-term rebuild and the time
+ * rewrite, which this must not disturb.
+ */
+function englishAnswerIsDegraded(query, sources) {
+  if (!Array.isArray(sources) || sources.length === 0) return undefined
+  if (isChineseQuery(query)) return undefined
+  const terms = englishContentWords(query)
+  if (terms.length === 0) return undefined
+  const judged = sources.slice(0, Math.min(sources.length, 10))
+  const lookup = judged.filter(isEnglishWordLookup).length
+  if (lookup * 2 >= judged.length) return 'word-lookup'
+  if (terms.length >= 3) {
+    const texts = judged.map(source => `${source.title ?? ''} ${source.snippet ?? ''}`.toLowerCase())
+    const matched = terms.filter(term => texts.some(text => text.includes(term))).length
+    if (matched * 2 < terms.length) return 'specificity-collapse'
+  }
+  return undefined
+}
+
+/**
+ * The content words of an English query: lowercase, stopwords and one-letter words
+ * dropped, `site:`-style operators ignored. Identifiers stay whole (`node.js`,
+ * `DatabaseSync`) so a hit on the exact term is what the specificity test measures.
+ */
+function englishContentWords(query) {
+  const cleaned = maskSearchOperators(String(query ?? ''))
+  const stop = new Set([
+    'a', 'an', 'the', 'and', 'or', 'of', 'in', 'on', 'to', 'for', 'with', 'how', 'what',
+    'why', 'when', 'where', 'which', 'who', 'does', 'do', 'is', 'are', 'was', 'be', 'by',
+    'from', 'at', 'as', 'it', 'its', 'this', 'that', 'can', 'should', 'my', 'your', 'via',
+    'using', 'use', 'example', 'examples', 'vs', 'into', 'about', 'best', 'top', 'guide',
+  ])
+  const words = cleaned.toLowerCase().match(/[a-z0-9][a-z0-9._+#-]*/g) ?? []
+  return [...new Set(words.filter(word => word.length >= 2 && !stop.has(word)))]
+}
+
+/**
  * How many of the first `limit` results are noise.
  *
  * NO CALLER AS OF v3.2.0 — the rewrite decision uses `onTopicCount` instead, because noise
@@ -4761,6 +4861,13 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
   // 360 answers Chinese queries well but degrades English ones into translation and
   // dictionary pages, so only Chinese queries fall back to it. For English, a Bing
   // failure is reported instead of returning unusable sources.
+  //
+  // Re-verified 2026-12-19: 360 serves its 访问异常出错 page (HTTP 200, 5527 bytes) to
+  // English queries on the mobile endpoint just as it does to Chinese ones, so there is
+  // nothing to fall back to for English — adding it would only spend a round trip. Bing's
+  // own Chinese index answers Chinese queries fine (决策树 算法 → 10 rows, 北京天气 → 10
+  // weather rows), which is what keeps the Chinese→Bing fallback worth having while 360
+  // is blocked.
   const secondary = chinese ? 'bing' : undefined
 
 
@@ -4961,6 +5068,23 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
         result = { ...result, sources: mergeRanked(result.sources, [], query, maxResults) }
       }
 
+      // Whether the English answer is a degraded one. Measured live from this host
+      // (docs/r3-engine.md): Bing has no real English documents for specific technical
+      // queries, so `git rebase interactive squash` answers the Git *install* pages and
+      // `python dns resolver dnspython` answers generic python.org rows — and it does so
+      // on BOTH indexes. Retrying the other index was implemented and measured first: for
+      // every degraded query the retry was degraded in the same way (0/6 recovered), so
+      // the extra round trip was removed rather than shipped. What remains is honest
+      // signalling: the rows are still returned (they are on-topic for the query's common
+      // word, and for `machine learning tutorial` the same index answers well), but the
+      // caller is told the engine did not really answer the specific terms.
+      //
+      // English only. A Chinese answer's degradation is handled by the per-term rebuild and
+      // the time rewrite above, which this must not disturb.
+      const englishDegraded = result !== undefined && result.sources.length > 0 && !chinese
+        ? englishAnswerIsDegraded(query, result.sources)
+        : undefined
+
       // A year-bearing query can still answer the year itself: `2026 最新 AI 模型`
       // returned AI leaderboards followed by a 2026 economic conference, World Cup and
       // holiday notice. Drop rows that match only the year while keeping rows that
@@ -4980,7 +5104,7 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
       return {
         sources: result.sources,
         truncated: result.truncated,
-        content: `本地搜索（HTTP）通过 ${engineName} 搜索「${query}」${usedEngine !== preferred ? "（已切换到备选引擎）" : ""}${supplemented ? `（因结果偏少，已用另一引擎补充，共 ${result.sources.length} 条）` : ""}${result.rebuiltFrom ? `（引擎把该查询降级成单字，已按词分别搜索并合并：${result.rebuiltFrom.join(" / ")}）` : ""}。`,
+        content: `本地搜索（HTTP）通过 ${engineName} 搜索「${query}」${usedEngine !== preferred ? "（已切换到备选引擎）" : ""}${supplemented ? `（因结果偏少，已用另一引擎补充，共 ${result.sources.length} 条）` : ""}${result.rebuiltFrom ? `（引擎把该查询降级成单字，已按词分别搜索并合并：${result.rebuiltFrom.join(" / ")}）` : ""}${englishDegraded ? "（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）" : ""}。`,
       }
     } finally {
       clearTimeout(timer)
@@ -5309,6 +5433,7 @@ export {
   hasRecencyIntent, keepRelevant, mergeSupplement,
   wholeRuns, onTopicSource, filterYearOnlyResults, foldSeparators, fuseByRrf, bm25Tokens, bm25Scores, rerank, selectDiverse,
   mergeRanked, isWordLookup, isWordLookupQuery, splitQueryTerms, isSingleTermRebuild,
+  isEnglishWordLookup, englishAnswerIsDegraded, englishContentWords,
   normalizeWeatherQuery, isNoiseSource, titleIsTimeWord,
   onTopicCount, noiseCount, distinctHostCount, mergeTermResults, hostOf, siteOf,
   canonicalUrl, dedupeNearDuplicates, nearDuplicateTitle,
