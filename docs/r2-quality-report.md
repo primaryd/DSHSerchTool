@@ -160,7 +160,7 @@ WEB_SEARCH_CACHE_DB=/tmp/r2b-eval-$$.db timeout 240 node --test test/*.test.mjs
 
 ### 对比结论
 
-- **年份陷阱明显改善**：「2026 最新 AI 模型」当前版返回 3 条全部命中 2026 年的 AI 模型排行榜；基线返回 CNN 年度回顾 / 日历 / Pitchfork 歌曲（全部无关）。这是本轮**最显著的真实收益**。
+- **年份陷阱明显改善**：「2026 最新 AI 模型」当前版过滤后返回 5 条，全部命中 2026 年的 AI 模型排行榜（原始 8 条中 3 条年份相关但非 AI 的结果已由 `filterYearOnlyResults` 过滤）；基线返回 CNN 年度回顾 / 日历 / Pitchfork 歌曲（全部无关）。这是本轮**最显著的真实收益**。
 - **决策树 / 空气质量**：两版均正确，耗时相近（1.2–1.3 s / 0.2 s）。
 - **「如何用 Python 实现决策树」仍失败**：
   - 第一层根因（已修复）：含拉丁词 → `isPureChineseQuery()` 为 false → `rebuildable=false` → 整句给 Bing → Bing 只按「如何」出结果。
