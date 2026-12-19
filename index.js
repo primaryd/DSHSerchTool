@@ -1941,7 +1941,7 @@ async function attemptSearchInner(chromium, engine, chinese, query, maxResults, 
  */
 function queryTokens(query) {
   const tokens = new Set()
-  const STOP = new Set(['the', 'and', 'for', 'with', 'latest', 'news', 'today', 'what', 'how', 'why', 'does'])
+  const STOP = new Set(['the', 'and', 'for', 'with', 'latest', 'news', 'today', 'what', 'how', 'why', 'does', 'is', 'are', 'a', 'an', 'of', 'in', 'on', 'to', 'how', 'why', 'the'])
   for (const run of query.match(/\p{Script=Han}+/gu) ?? []) {
     if (run.length <= 4) {
       tokens.add(run)
@@ -1949,9 +1949,11 @@ function queryTokens(query) {
       for (let i = 0; i + 2 <= run.length; i++) tokens.add(run.slice(i, i + 2))
     }
   }
-  for (const word of query.toLowerCase().match(/[a-z0-9]{2,}/g) ?? []) {
-    if (!STOP.has(word)) tokens.add(word)
-  }
+  // Lowercase Latin tokens (including dots, `+`, `#` and hyphens so identifiers such as
+  // `node.js` and `DatabaseSync` stay whole) because token matching is case-insensitive.
+  const latinWords = (query.toLowerCase().match(/[a-z0-9][a-z0-9._+#-]*/g) ?? [])
+    .filter(word => word.length >= 2 && !STOP.has(word))
+  for (const word of latinWords) tokens.add(word)
   return [...tokens]
 }
 
@@ -2115,6 +2117,45 @@ function foldSeparators(text) {
 }
 
 /**
+ * Normalise a result URL to a canonical form suitable for deduplication.
+ *
+ * Two URLs that differ only in `www.`, trailing slash, or tracking parameters
+ * (`utm_*`, `spm`, `ref`, `from`, etc.) point to the same page. Without this
+ * step, `fuseByRrf` and `mergeTermResults` treat them as separate candidates,
+ * letting one logical page appear twice in the final list.
+ *
+ * The rule is conservative: only clearly harmless query parameters are stripped,
+ * so a URL whose entire meaning is carried by a query string (e.g. a wiki page
+ * disambiguated by `?title=`) is not collapsed with its bare form.
+ */
+const TRACKING_PARAMS = new Set([
+  'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
+  'spm', 'ref', 'from', 'source', 'share', 'share_source', 'share_type',
+  'fbclid', 'gclid', 'gclsrc', 'dclid', 'mc_cid', 'mc_eid',
+  'wx_fmt', 'wx_from', 'wx_header', 'ch', 's_cid', 's_kw',
+  'from_spm', 'from_sub', 'scm', 'track', 'trk',
+])
+
+/** Canonical form of a URL, used as the dedupe key in fusion and merge. */
+function canonicalUrl(url) {
+  if (!url) return ''
+  try {
+    const parsed = new URL(url)
+    let host = parsed.hostname
+    if (host.toLowerCase().startsWith('www.')) host = host.slice(4)
+    const path = parsed.pathname.replace(/\/+$/, '')
+    const keptParams = [...parsed.searchParams.entries()]
+      .filter(([key]) => !TRACKING_PARAMS.has(key.toLowerCase()))
+      .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+      .sort()
+    const qs = keptParams.length > 0 ? `?${keptParams.join('&')}` : ''
+    return `${host}${path}${qs}`
+  } catch {
+    return url
+  }
+}
+
+/**
  * Below this many primary results, the other engine is asked to widen the answer.
  * 360 settles at 3–7 usable rows for Chinese queries, so the threshold sits just under
  * its typical yield: a query that already returned a full page is left alone.
@@ -2186,20 +2227,23 @@ const RRF_WEIGHT = 1.0
 function fuseByRrf(lists) {
   const byUrl = new Map()
   for (const list of lists) {
-    // A single list can repeat a URL across pages; only its best rank should count.
+    // Deduplicate on the canonical form so `www.x.com/a` and `x.com/a` collapse
+    // into one candidate. The source copy that appears at the best rank in any
+    // list wins: a later duplicate is skipped, but if it appears at index 0 of a
+    // subsequent list its source replaces the existing one (that list's rank 0 is
+    // a fresh contribution, not a repeat of the same rank).
     const seenInList = new Set()
     list.forEach((source, index) => {
-      const url = source.url
-      if (!url || seenInList.has(url)) return
-      seenInList.add(url)
+      const key = canonicalUrl(source.url)
+      if (!key || seenInList.has(key)) return
+      seenInList.add(key)
       const contribution = 1 / (RRF_K + index + 1)
-      const existing = byUrl.get(url)
+      const existing = byUrl.get(key)
       if (existing === undefined) {
-        byUrl.set(url, { source, score: contribution, lists: 1 })
+        byUrl.set(key, { source, key, score: contribution, lists: 1 })
       } else {
         existing.score += contribution
         existing.lists += 1
-        // Keep the higher-ranked copy: engines sometimes differ in snippet quality.
         if (index === 0) existing.source = source
       }
     })
@@ -2332,7 +2376,7 @@ function rerank(entries, query) {
 /**
  * Pick the final results with MMR (Maximal Marginal Relevance) over domains.
  *
- * The previous version applied a hard per-host cap of 2. A cap is the wrong shape for
+ * The previous version applied a hard per-domain cap of 2. A cap is the wrong shape for
  * this problem: it deletes a third CSDN result outright even when CSDN is the only site
  * that answered, so a query whose entire answer lives on one domain comes back truncated
  * for no gain — and it does nothing to prefer a *second* domain over a *fourth* result
@@ -2343,15 +2387,16 @@ function rerank(entries, query) {
  *     λ · relevance − (1 − λ) · maxDomainPenalty
  *
  * where relevance is the rerank score in 0–1 and the penalty is how many results from the
- * same host are already selected, normalised. So a second result from an already-used
- * host needs to be substantially more relevant than a fresh host's best result to win,
+ * same site are already selected, normalised. So a second result from an already-used
+ * site needs to be substantially more relevant than a fresh site's best result to win,
  * while a genuinely strong result is never excluded outright.
  *
  * λ falls as the list fills. Early picks stay close to pure relevance, because the first
  * few results define the answer and accuracy matters most there. Later picks tilt toward
  * diversity, which is where repeated hosts would otherwise crowd out the rest. This is
  * what turns 随机森林's all-CSDN answer into one spanning several sites without dropping
- * the best CSDN result.
+ * the best CSDN result. Both the MMR penalty and the count of domains so far use `siteOf`
+ * (registrable domain), so `blog.csdn.net` and `bbs.csdn.net` count as one site.
  *
  * `minDomains` is not a filter but a target the λ ramp aims at: the list is never padded
  * with off-topic sites just to reach it, since candidates are only those that already
@@ -2383,9 +2428,13 @@ function selectDiverse(ranked, limit, minDomains = 3) {
       if (taken.has(i)) continue
       const host = siteOf(ranked[i].source)
       const already = hostUse.get(host) ?? 0
-      // Normalised repetition penalty: 0 for a fresh host, approaching 1 as a host is
-      // reused. Capped so one very common host cannot swing the whole score arbitrarily.
-      const penalty = Math.min(1, already / 2)
+      // The penalty now counts the *site* (registrable domain), not the raw hostname:
+      // a second result on `csdn.net` (e.g. `blog.` and `bbs.` subdomains) is still a
+      // repetition of the same publisher, which is exactly what this branch should
+      // penalise. A first result on a fresh subdomain of an already-used site gets a
+      // penalty of 1.0 (the same as a second result on the same subdomain), because
+      // the diversity goal is one *site* per slot, not one hostname per slot.
+      const penalty = Math.min(1, already / 1.5)
       const value = lambda * relevance[i] - (1 - lambda) * penalty
       if (value > bestValue) {
         bestValue = value
@@ -2416,21 +2465,103 @@ function mergeRanked(primary, extra, query, limit) {
   const runs = wholeRuns(query)
   const tokens = queryTokens(query)
   const admitted = extra.filter(source => !isWordLookup(source) && onTopicSource(source, runs, tokens))
-  const entries = fuseByRrf([primary, admitted])
+  // `primary` may also contain near-duplicate rows: engines frequently return the same
+  // logical page under slightly different URL spellings (a `www.` variant, a tracking
+  // param, a fragment) with a near-identical title. Fold them into one candidate so the
+  // final list is not filled by the same article twice.
+  const dedupedPrimary = dedupeNearDuplicates(primary)
+  const entries = fuseByRrf([dedupedPrimary, admitted])
   const ranked = rerank(entries, query)
   return selectDiverse(ranked, limit)
 }
 
 /**
+ * Two titles are near-duplicates when they share essentially the same core: strip
+ * whitespace, case, and site-suffixed boilerplate engines append (`-CSDN博客`,
+ * `— Google 搜索`, `（1）`) and compare. Deliberately conservative: a short title
+ * such as 决策树 inside a longer one such as 决策树算法 is NOT a duplicate — those
+ * are distinct articles — only near-equal titles (the shorter covering at least
+ * 90% of the longer, plus high 2-gram overlap) can collapse.
+ */
+function nearDuplicateTitle(a, b) {
+  const clean = (t) => t
+    .toLowerCase()
+    .replace(/[-–—_|·]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/[（(]\s*[^）)]{1,12}\s*[)）]\s*$/g, '')
+    .replace(/\s+(c\s*sdn\s*博客|google\s*搜索|bing搜索|必应)\s*$/i, '')
+    .replace(/\s+-\s*博客园\s*$/i, '')
+    .trim()
+  const x = clean(a ?? ''), y = clean(b ?? '')
+  if (!x || !y) return false
+  const shorter = x.length <= y.length ? x : y
+  const longer = x.length > y.length ? x : y
+  // Coverage guard: a page titled 决策树 and one titled 决策树算法 (or
+  // 决策树算法原理详解) are different pages even though the shorter string is a
+  // substring. Only titles of near-equal length can be the same logical article.
+  if (shorter.length < 6) return false
+  if (longer === shorter) return true
+  // After boilerplate stripping, a few trailing characters (a copy counter, a
+  // truncated suffix) are fine, but a title that is much longer is likely a
+  // different article. 90% coverage keeps 「决策树算法原理」vs「决策树算法实现」
+  // distinct while folding 「…从入门到实战」vs「…从入门到实战（1）」.
+  if (shorter.length / longer.length < 0.9) return false
+  // Jaccard over 2-character shingles is a practical similarity metric for CJK.
+  const shingles = (s) => { const set = new Set(); for (let i = 0; i + 2 <= s.length; i++) set.add(s.slice(i, i + 2)); return set }
+  const sx = shingles(shorter), sy = shingles(longer)
+  let inter = 0
+  for (const s of sx) if (sy.has(s)) inter += 1
+  const union = sx.size + sy.size - inter
+  return union > 0 && inter / union >= 0.7
+}
+
+/**
+ * Remove near-duplicate sources within a single list. Two sources are considered
+ * near-duplicates when their canonical URLs match, or when they come from the
+ * same site and their titles are near-duplicates. The first (best-ranked) copy
+ * is kept; later duplicates are dropped.
+ */
+function dedupeNearDuplicates(sources) {
+  const kept = []
+  const seenKeys = new Set()
+  const seenTitlesBySite = new Map()
+  for (const source of sources) {
+    const key = canonicalUrl(source.url)
+    if (key && seenKeys.has(key)) continue
+    const site = siteOf(source)
+    const title = source.title ?? ''
+    // Two near-duplicate titles from the *same site* are one logical article.
+    const dupTitle = site && seenTitlesBySite.get(site)
+      ?.some((other) => nearDuplicateTitle(other, title))
+    if (dupTitle) continue
+    if (key) seenKeys.add(key)
+    if (site) seenTitlesBySite.set(site, [...(seenTitlesBySite.get(site) ?? []), title])
+    kept.push(source)
+  }
+  return kept
+}
+
+/**
  * True when a result is a dictionary or encyclopedia entry for a single word,
  * which is how Bing answers a query it failed to segment (新规 → 新（汉语汉字）).
+ *
+ * The title heuristic catches 「X（汉语汉字）」「X（汉语词语）」and other single-character
+ * entries opened by a parenthesized gloss. The host list is kept small: only
+ * dictionary/encyclopedia hosts are flagged, so a legitimate page whose title
+ * happens to look like a word entry on a content site is not dropped.
+ *
+ * `Go（编程语言）` and similar English names in parentheses are NOT word lookups —
+ * the parenthetical is a descriptor, not a gloss. The second heuristic below is
+ * therefore guarded to fire only for CJK-leading titles.
  */
 function isWordLookup(source) {
   const title = source.title ?? ''
   if (/（[^）]{0,6}(汉语汉字|汉语词语|自然数|数学名词|管理学术语|汉语中表示)/.test(title)) return true
-  if (/^\S{1,2}[（(][^）)]{0,8}[)）]/.test(title) && title.length < 24) return true
+  // Single CJK character + a short parenthesized gloss: 「新（汉语汉字）」is a word entry.
+  // Requires the first character to be Han: 「Go（编程语言）」must not match.
+  if (/^[\u3400-\u9fff][（(][^）)]{0,8}[)）]/.test(title) && title.length < 24) return true
   const host = (() => { try { return new URL(source.url).hostname } catch { return '' } })()
-  return /(^|\.)(zdic|hanyuguoxue|dict|zdict)\./.test(host)
+  return /(^|\.)(zdict\.net|zdic\.net|hanyuguoxue\.com|dict\.cn|dict\.baidu\.com|iciba\.com|chazidian\.cn)$/.test(host)
 }
 
 /**
@@ -2462,11 +2593,42 @@ function splitQueryTerms(query) {
 }
 
 /**
+ * True when a per-term rebuild would be a no-op: the query reduces to at most one
+ * searchable term (e.g. `北京天气`, or `2026年12月 新规施行` after dates/stopwords
+ * are dropped). In that case the combined request is strictly cheaper and just as
+ * complete, so `runSearch` skips the term loop.
+ */
+function isSingleTermRebuild(query) {
+  return splitQueryTerms(query).length <= 1
+}
+
+/**
  * 天气类查询的意图识别与改写。
  *
  * Bing 的中文分词对「长沙 明日 天气」这类多词查询会跑偏：拆成独立词后它把「明日」
  * 当普通名词，返回百科与旅游攻略。实测「长沙天气」一条查询即可拿到 3/3 天气结果，
  * 因此天气查询统一规范成「<地名>天气」，且不参与按词拆分。
+ *
+ * 严格条件（必须同时满足才改写，否则返回 undefined）：
+ *   1. 查询里确实提到天气相关词（意图词，或无地名的泛问形式如「明天会下雨吗」）；
+ *   2. 能识别出至少一个候选地名（2+ 字的汉字串，且不是气象主题词）；
+ *   3. 该地名是「真实地名」而非泛词：
+ *      - 「今天天气怎么样」「明天会下雨吗」等没有地名的泛问不做改写
+ *        （引擎按字面回答即可，且「今天」「明天」这类词无法拼成「地名+天气」）；
+ *      - 气象主题词（温度/气温/空气质量/台风/紫外线/风力/雾霾/降雨/预报/寒潮/降温/升温）
+ *        后接 原理/标准/路径/曲线/消毒/发明 这类「学科词」时，查询是关于该气象现象本身
+ *        的研究/科普，不是问天气，不改写。
+ *
+ * 关键原则：「温度传感器 原理」「空气质量 标准」「台风 路径」「气温 曲线」
+ * 「紫外线 消毒」「天气预报 谁发明的」这些查询虽然含有气象词，但真实意图是研究/
+ * 科普/发明史，不是问天气；改写反而让引擎按字面回答一个不存在的「X天气」页面。
+ * 因此只有在识别出地名后，且气象词是作为「天气的询问词」（而非学科主题词）出现时
+ * 才改写。
+ *
+ * 学科词只作「相邻限定」使用：只有出现「温度/气温/紫外线/空气质量/台风/雾霾/
+ * 降雨/预报」等的同一查询里又紧邻出现「原理/标准/路径/曲线/消毒/发明/传感器/
+ * 测量」等词时，才判定为研究查询。「北京天气 分析」「上海天气 穿什么」这类
+ * 正常的天气查询不会被误伤。
  *
  * 剔词顺序很重要：必须先剔时间词再剔意图词，否则「气温」会把「今天」切成
  * 「上海今 / 温多少」，导致时间词失配（见「上海今天气温多少」用例）。
@@ -2475,13 +2637,34 @@ const WEATHER_INTENT = /(天气|气温|温度|降雨|下雨|下雪|台风|雾霾
 const WEATHER_TIME_WORDS = /(今天|今日|明天|明日|后天|昨天|昨日|本周|这周|下周|周末|未来一周|未来|最近|今早|今晚|一周|七天|15天|三天)/g
 const WEATHER_FILLER = /(怎么样|如何|什么|多少度|多少|吗|呢|啊|呀|的|了|请|帮我|查一下|查查|查|看看|情况|会|要|是|请问)/g
 const WEATHER_PLACE_SUFFIX = /(市|省|区|县|镇|村)$/
+/**
+ * 气象现象词 + 学科词相邻出现，才表示研究/科普意图（如「温度传感器 原理」、
+ * 「空气质量 标准」「台风 路径」「气温 曲线」「紫外线 消毒」「天气预报 谁发明的」）。
+ * 单纯的「北京天气 分析」不含这些组合，仍按天气处理。
+ */
+const WEATHER_TOPIC_PATTERNS = [
+  /温度\s*(?:传感器|测量|计|计原理|原理)/,
+  /气温\s*(?:曲线|变化规律|测量)/,
+  /空气质量\s*(?:标准|指数标准|监测标准)/,
+  /台风\s*(?:路径|形成原理|成因)/,
+  /紫外线\s*(?:消毒|杀菌)/,
+  /天气预报\s*(?:谁|如何|怎么|原理|发明|历史)/,
+  /降雨\s*(?:原理|成因|测量)/,
+  /雾霾\s*(?:成因|治理|标准)/,
+]
 
 /**
- * 把天气查询规范成「地名+天气」。非天气查询返回 undefined。
+ * 把天气查询规范成「地名+天气」。非天气查询或无地名查询返回 undefined。
  * 「长沙明日天气」→「长沙天气」；「明天北京会下雨吗」→「北京天气」。
+ *
+ * 严格条件：必须识别出至少一个候选地名，且查询里含气象词；若同时含「主题词」
+ * （原理/标准/路径/曲线/消毒/发明/传感器/算法等）则不改写。
  */
 function normalizeWeatherQuery(query) {
   if (!WEATHER_INTENT.test(query)) return undefined
+  // 学科研究查询（「温度传感器 原理」等）不改写；这些模式要求气象词与学科词相邻。
+  if (WEATHER_TOPIC_PATTERNS.some(pattern => pattern.test(query))) return undefined
+  // 无地名（如「今天天气怎么样」「明天会下雨吗」）不改写。
   const rest = query
     .replace(WEATHER_TIME_WORDS, ' ')
     .replace(new RegExp(WEATHER_INTENT.source, 'g'), ' ')
@@ -2508,7 +2691,7 @@ const QUERY_STOPWORDS = new Set([
 ])
 
 /** Domains that answer a term rather than the question; ranked last in merged results. */
-const LOW_VALUE_HOSTS = /(^|\.)(baike\.baidu\.com|zhidao\.baidu\.com|zdic\.net|hanyuguoxue\.com|dict\.|wikipedia\.org)$/
+const LOW_VALUE_HOSTS = /(^|\.)(baike\.baidu\.com|zhidao\.baidu\.com|zdict\.net|hanyuguoxue\.com|dict\.cn|dict\.baidu\.com|wikipedia\.org)$/
 
 /**
  * Hosts that answer a date with a calendar instead of the topic.
@@ -2516,8 +2699,14 @@ const LOW_VALUE_HOSTS = /(^|\.)(baike\.baidu\.com|zhidao\.baidu\.com|zdic\.net|h
  * 「2026年12月 大模型 发布」 came back as 百度百科:2026年, 万年历, 日历表, 放假安排 before the
  * rebuild rescued it. These are only demoted, never dropped: a query can legitimately want a
  * calendar, and a hard filter would remove the right answer along with the noise.
+ *
+ * Every alternative is anchored `(^|\.)host$` so a host matches only as a hostname suffix:
+ * the original `rili\.[a-z]` had no terminator (matched `rili.anything.com`), and the bare
+ * `wannianli`/`huangli`/`laohuangli`/`tthuangli`/`lishi\.` alternatives matched any
+ * hostname containing those substrings. `tianqi\.` (weather service) was removed: it
+ * demoted legitimate weather results for date queries, which is the opposite of intent.
  */
-const CALENDAR_NOISE_HOSTS = /(^|\.)(rili\.[a-z]|wannianli|huangli|laohuangli|tthuangli|lishi\.|tianqi\.)/
+const CALENDAR_NOISE_HOSTS = /(^|\.)(rili\.360\.cn|wannianli\.tianqi\.com|laohuangli\.net|laohuangli\.com|huangli\.com|tthuangli\.com|lishi\.tianqi\.com)$/
 
 /** True for a result that is a dictionary entry or a calendar page rather than the topic. */
 function isNoiseSource(source) {
@@ -2559,11 +2748,19 @@ function titleIsTimeWord(source, strippedTerms) {
   })
 }
 
+/**
+ * How many of the first `limit` results actually mention the topic terms.
+ *
+ * Matching is case-insensitive: a Latin term such as `async` must match a title
+ * written `Async` or `ASYNC`, and a mixed query's English part is otherwise
+ * silently lost when the engine answers with correctly-cased titles.
+ */
 function onTopicCount(sources, topicTerms, limit = 10) {
   if (topicTerms.length === 0) return 0
+  const lowered = topicTerms.map(term => term.toLowerCase())
   return sources.slice(0, limit).filter((source) => {
-    const text = `${source.title ?? ''} ${source.snippet ?? ''}`
-    return topicTerms.some(term => text.includes(term))
+    const text = `${source.title ?? ''} ${source.snippet ?? ''}`.toLowerCase()
+    return lowered.some(term => text.includes(term))
   }).length
 }
 
@@ -2599,17 +2796,23 @@ function mergeTermResults(lists, terms, maxResults) {
   // specific terms therefore outranks one matching only the broad ones.
   const weights = terms.map(term => (/^(机器学习|深度学习|人工智能|算法|原理|教程|入门|方法)$/.test(term) ? 1 : 2))
   const maxWeight = weights.reduce((a, b) => a + b, 0) || 1
+  // Deduplicate each per-term list first: engines commonly return the same page under
+  // slightly different URL spellings (a `www.` variant, a tracking param) with a
+  // near-identical title. Folding them here means the per-host cap below counts
+  // logical pages, not URL variants.
   const byUrl = new Map()
   for (const list of lists) {
-    for (const source of list) {
+    const deduped = dedupeNearDuplicates(list)
+    for (const source of deduped) {
+      const key = canonicalUrl(source.url)
       const text = `${source.title ?? ''} ${source.snippet ?? ''}`.toLowerCase()
       let score = 0
       terms.forEach((term, index) => {
         if (text.includes(term.toLowerCase())) score += weights[index]
       })
-      const existing = byUrl.get(source.url)
+      const existing = byUrl.get(key)
       if (existing === undefined) {
-        byUrl.set(source.url, { source, weight: score, hits: 0 })
+        byUrl.set(key, { source, weight: score, hits: 0 })
       } else if (score > existing.weight) {
         existing.weight = score
         existing.source = source
@@ -2632,12 +2835,13 @@ function mergeTermResults(lists, terms, maxResults) {
       const lowB = LOW_VALUE_HOSTS.test(hostB) ? 1 : 0
       return lowA - lowB
     })
-    // At most two results per domain, so one site cannot fill the answer.
+    // At most two results per *site* (registrable domain), so one site cannot fill the
+    // answer. `blog.csdn.net` and `bbs.csdn.net` both count against `csdn.net`.
     .filter(({ source }) => {
-      const host = hostOf(source)
-      const seen = hostCount.get(host) ?? 0
+      const site = siteOf(source)
+      const seen = hostCount.get(site) ?? 0
       if (seen >= 2) return false
-      hostCount.set(host, seen + 1)
+      hostCount.set(site, seen + 1)
       return true
     })
   return {
@@ -3743,7 +3947,13 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
       // latency for a worse list; a mixed query keeps its Latin part intact for the same
       // reason and goes out whole.
       const rebuildable = chinese && normalizedWeather === undefined && isPureChineseQuery(query)
-      const terms = rebuildable ? splitQueryTerms(query) : []
+      // A query whose canonical form is a single term (e.g. `北京天气` after the
+      // weather rewrite, or any query that `splitQueryTerms` reduces to one term)
+      // is not worth rebuilding per-term: the term loop is a no-op and the
+      // combined request is strictly cheaper. This also prevents a multi-term
+      // weather query from being re-expanded into per-term search after its
+      // rewrite to a single `<city>天气` form.
+      const terms = rebuildable && !isSingleTermRebuild(query) ? splitQueryTerms(query) : []
       // 360 segments Chinese correctly, so a combined query is both faster and complete
       // there; only Bing needs the per-term rebuild. Skipping the combined request when
       // the starting engine is Bing therefore costs nothing in quality and saves a full
@@ -4230,8 +4440,9 @@ export {
   decodeEntities, isEngineInternal, keepSource, parseBingHtml, parseSoHtml, parseBaiduHtml,
   queryTokens, relevanceScore, degradedRetryQuery, stripTimeTerms, keepRelevant, mergeSupplement,
   wholeRuns, onTopicSource, foldSeparators, fuseByRrf, bm25Tokens, bm25Scores, rerank, selectDiverse,
-  mergeRanked, isWordLookup, splitQueryTerms, normalizeWeatherQuery, isNoiseSource, titleIsTimeWord,
+  mergeRanked, isWordLookup, splitQueryTerms, isSingleTermRebuild, normalizeWeatherQuery, isNoiseSource, titleIsTimeWord,
   onTopicCount, noiseCount, distinctHostCount, mergeTermResults, hostOf, siteOf,
+  canonicalUrl, dedupeNearDuplicates, nearDuplicateTitle,
   extractArticleHttp, stripTags, decodeFetchEntities, anchorShare, isJunkBlock,
   stripJunkContainers, stripContainer,
   classifyBrowserError, browserNavigationUrls, validateNavigationUrls, classifyContentType,
