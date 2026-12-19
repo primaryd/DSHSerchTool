@@ -36,7 +36,7 @@ function dcg(gains) {
   return gains.reduce((sum, g, i) => sum + g / Math.log2(i + 2), 0)
 }
 
-function evaluateOne(query, candidates) {
+function evaluateOne(id, query, candidates) {
   // Group candidates by engine in their given rank order, replicating an engine list.
   const engines = [...new Set(candidates.map(c => c.engine))]
   const lists = engines.map(e => candidates.filter(c => c.engine === e).sort((a, b) => a.rank - b.rank))
@@ -57,14 +57,14 @@ function evaluateOne(query, candidates) {
   const lowValue = top3.filter(s => LOW_VALUE_HOSTS.test(hostOf(s.url))).length
   const snippetCoverage = top5.filter(s => s.snippet && s.snippet.trim() && s.snippet.trim() !== s.title?.trim()).length / 5
   return {
-    id: query === fixture[0].query ? '' : '',
+    id,
     ndcg, precision3, duplicates, uniqueHosts: hosts.size, lowValue, snippetCoverage,
     top3: top3.map(s => ({ url: s.url, title: s.title, label: byUrl.get(s.url)?.label ?? 0, group: byUrl.get(s.url)?.group })),
     all: top5.map(s => byUrl.get(s.url)?.group ?? '?'),
   }
 }
 
-const results = fixture.map(f => evaluateOne(f.query, f.candidates))
+const results = fixture.map(f => evaluateOne(f.id, f.query, f.candidates))
 const avg = (key) => results.reduce((s, r) => s + r[key], 0) / results.length
 const totalDup = results.reduce((s, r) => s + r.duplicates, 0)
 const totalLow = results.reduce((s, r) => s + r.lowValue, 0)
