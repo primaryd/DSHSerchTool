@@ -198,6 +198,80 @@ function cancelledError() {
   return makeError('WEB_SEARCH_CANCELLED', 'WEB_SEARCH_CANCELLED')
 }
 
+// ---------------------------------------------------------------------------
+// Provider-facing validation / sanitisation helpers.
+// ---------------------------------------------------------------------------
+
+/** Default number of sources returned when a caller does not ask for a count. */
+const DEFAULT_MAX_RESULTS = 8
+/** Hard upper bound on sources a single request may receive. */
+const MAX_RESULTS_CAP = 20
+const MIN_TIMEOUT_MS = 1000
+const MAX_TIMEOUT_MS = 120000
+const MAX_IDLE_MS = 3600000
+const DEFAULT_LIGHTPANDA_CDP_URL = 'http://127.0.0.1:9222/'
+const DEFAULT_LIGHTPANDA_BIN = process.env.LIGHTPANDA_BIN || '/usr/local/bin/lightpanda'
+const DEFAULT_LIGHTPANDA_AUTO_START = true
+const DEFAULT_LIGHTPANDA_FAIL_THRESHOLD = 3
+const DEFAULT_LIGHTPANDA_COOLDOWN_MS = 600000
+const VALID_ENGINES = new Set(['lightpanda', 'chromium'])
+
+/**
+ * Coerce a config value into a finite number in `[min, max]`; invalid values fall back
+ * instead of leaking NaN/0/negative/huge numbers into timers and concurrency gates.
+ */
+function clampNumber(value, min, max, fallback, integer = false) {
+  let n
+  if (typeof value === 'number') n = value
+  else if (value === undefined || value === null || value === '') n = NaN
+  else n = Number(value)
+  if (!Number.isFinite(n)) return fallback
+  if (integer) n = Math.trunc(n)
+  return Math.min(max, Math.max(min, n))
+}
+
+function clampMaxResults(value) {
+  return clampNumber(value, 1, MAX_RESULTS_CAP, DEFAULT_MAX_RESULTS, true)
+}
+
+/** Accept only an http(s) URL with a real port for the CDP endpoint. */
+function sanitizeCdpUrl(value) {
+  try {
+    const url = new URL(String(value))
+    const port = Number(url.port)
+    if (!/^https?:$/i.test(url.protocol) || !Number.isInteger(port) || port < 1 || port > 65535) return undefined
+    return url.toString()
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Normalise a provider/tool result at the seam: drop malformed and duplicate sources,
+ * keep only the documented fields, and make `truncated` reflect any trimming we did.
+ */
+function normalizeSearchResult(result, limit) {
+  const seen = new Set()
+  const sources = []
+  for (const source of result?.sources ?? []) {
+    if (!source || typeof source.url !== 'string' || !source.url || seen.has(source.url)) continue
+    seen.add(source.url)
+    const clean = { url: source.url }
+    if (typeof source.title === 'string') clean.title = source.title
+    if (typeof source.snippet === 'string') clean.snippet = source.snippet
+    if (typeof source.summary === 'string') clean.summary = source.summary
+    if (typeof source.publishedAt === 'string') clean.publishedAt = source.publishedAt
+    sources.push(clean)
+  }
+  const validSources = (result?.sources ?? []).filter(source => source && typeof source.url === 'string' && source.url)
+  const truncated = Boolean(result?.truncated) || new Set(validSources.map(s => s.url)).size > limit
+  return {
+    ...(typeof result?.content === 'string' ? { content: result.content } : {}),
+    sources: sources.slice(0, limit),
+    truncated,
+  }
+}
+
 /**
  * Load Playwright and its Chromium executable path once.
  *
@@ -369,8 +443,14 @@ function reasonOf(signal) {
 // Shared browser lifecycle + concurrency gate (one instance per module load).
 // ---------------------------------------------------------------------------
 
-let sharedBrowser
-let sharedLaunch
+// The two engines must never share a handle: a `connectOverCDP` Lightpanda browser and a
+// `chromium.launch()` browser are different processes with different lifetimes. Sharing one
+// pair of variables used to let `getEngineBrowser` hand a Lightpanda handle to callers that
+// asked for Chromium (or have `noteLightpandaFailure` close a healthy Chromium).
+let lightpandaBrowser
+let lightpandaLaunch
+let chromiumBrowser
+let chromiumLaunch
 let idleTimer
 let activeCount = 0
 const waitQueue = []
@@ -399,6 +479,44 @@ let lightpandaBlockedUntil = 0
 let lightpandaChromiumFallbackUntil = 0
 /** 由插件拉起的 lightpanda 子进程 */
 let lightpandaProc = null
+/**
+ * Optional internal seam for offline browser-lifecycle tests. Production code never sets
+ * these; tests install fake `connect`/`launch` implementations to prove that the two engine
+ * handles stay separate without starting a real browser.
+ */
+let browserTestHooks = {}
+export function __setBrowserTestHooks(hooks = {}) {
+  browserTestHooks = hooks ?? {}
+  // Availability must be observable offline: a Host without Web fetch cannot search.
+  if (Object.prototype.hasOwnProperty.call(browserTestHooks, 'fetchAvailable')) {
+    __fetchAvailableOverride = browserTestHooks.fetchAvailable !== false
+  } else {
+    __fetchAvailableOverride = undefined
+  }
+}
+let __fetchAvailableOverride
+/** Snapshot of handle/cooldown state for offline lifecycle assertions. */
+export function __browserState() {
+  return {
+    disposed,
+    lightpandaConnected: Boolean(lightpandaBrowser?.isConnected?.()),
+    chromiumConnected: Boolean(chromiumBrowser?.isConnected?.()),
+    lightpandaLaunching: Boolean(lightpandaLaunch),
+    chromiumLaunching: Boolean(chromiumLaunch),
+    lightpandaBlockedUntil,
+    lightpandaFailCount,
+    timeoutMs,
+    fetchTimeoutMs,
+    maxConcurrency,
+    idleMs,
+    browserEngine,
+    lightpandaCdpUrl,
+    lightpandaBin,
+    lightpandaAutoStart,
+    lightpandaFailThreshold,
+    lightpandaCooldownMs,
+  }
+}
 // True between fiber disposal and the next apply(): a disposed plugin must not
 // launch a fresh browser for an in-flight search's fallback attempt.
 // (Single-profile assumption: one fiber per loaded module in this Host.)
@@ -420,6 +538,9 @@ function lightpandaCoolingDown() {
 
 /** 探测 CDP 端点是否存活（/json/version 有响应即视为可用） */
 async function probeLightpanda(timeoutMs = 1500) {
+  if (typeof browserTestHooks.probeLightpanda === 'function') {
+    return browserTestHooks.probeLightpanda(timeoutMs) !== false
+  }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
@@ -441,6 +562,10 @@ async function probeLightpanda(timeoutMs = 1500) {
 function startLightpandaServe() {
   if (lightpandaProc && !lightpandaProc.killed) return
   if (!lightpandaAutoStart) return
+  if (typeof browserTestHooks.startLightpandaServe === 'function') {
+    browserTestHooks.startLightpandaServe()
+    return
+  }
   try {
     const { existsSync } = require('node:fs')
     if (!existsSync(lightpandaBin)) return
@@ -471,10 +596,10 @@ function startLightpandaServe() {
 async function getLightpandaBrowser(chromium) {
   if (disposed) throw makeError('WEB_PROVIDER_ERROR: plugin disposed')
   chromium = chromium ?? loadChromium()
-  if (sharedBrowser?.isConnected()) return sharedBrowser
-  if (sharedLaunch) return sharedLaunch
+  if (lightpandaBrowser?.isConnected()) return lightpandaBrowser
+  if (lightpandaLaunch) return lightpandaLaunch
 
-  sharedLaunch = (async () => {
+  const launch = (async () => {
     if (!(await probeLightpanda())) {
       startLightpandaServe()
       // 给 serve 一点启动时间，最多等 3 秒
@@ -486,23 +611,26 @@ async function getLightpandaBrowser(chromium) {
     if (!(await probeLightpanda())) {
       throw makeError('WEB_PROVIDER_ERROR: lightpanda CDP 不可用')
     }
-    const browser = await chromium.connectOverCDP(lightpandaCdpUrl)
-    if (!sharedLaunch) {
+    const connect = browserTestHooks.connectOverCDP
+      ? () => browserTestHooks.connectOverCDP(lightpandaCdpUrl)
+      : () => chromium.connectOverCDP(lightpandaCdpUrl)
+    const browser = await connect()
+    if (launch !== lightpandaLaunch || disposed) {
       void browser.close().catch(() => {})
       throw makeError('WEB_PROVIDER_ERROR: browser disposed during connect')
     }
     browser.on('disconnected', () => {
-      sharedBrowser = undefined
-      sharedLaunch = undefined
+      if (lightpandaBrowser === browser) lightpandaBrowser = undefined
+      if (launch === lightpandaLaunch) lightpandaLaunch = undefined
     })
-    sharedBrowser = browser
+    lightpandaBrowser = browser
     return browser
   })().catch((error) => {
-    sharedLaunch = undefined
+    if (launch === lightpandaLaunch) lightpandaLaunch = undefined
     throw error
   })
-
-  return sharedLaunch
+  lightpandaLaunch = launch
+  return launch
 }
 
 /** 记录一次 Lightpanda 失败；超过阈值则临时降级到 Chromium */
@@ -511,9 +639,9 @@ function noteLightpandaFailure() {
   if (lightpandaFailCount >= lightpandaFailThreshold) {
     lightpandaBlockedUntil = Date.now() + lightpandaCooldownMs
     lightpandaFailCount = 0
-    // 丢弃已失效的连接，下次会重新 probe
-    sharedBrowser = undefined
-    sharedLaunch = undefined
+    // Drop only the Lightpanda connection. A Chromium launch is unrelated and must survive.
+    lightpandaBrowser = undefined
+    lightpandaLaunch = undefined
   }
 }
 
@@ -555,11 +683,13 @@ async function getEngineBrowser(chromium) {
 function getChromiumBrowser(chromium) {
   chromium = chromium ?? loadChromium()
   if (disposed) throw makeError('WEB_PROVIDER_ERROR: plugin disposed')
-  if (sharedBrowser?.isConnected()) return sharedBrowser
-  if (!sharedLaunch) {
-    sharedLaunch = chromium.launch({
+  if (chromiumBrowser?.isConnected()) return chromiumBrowser
+  if (!chromiumLaunch) {
+    const launchOptions = {
       headless: true,
-      executablePath: loadPlaywright().executablePath,
+      // The offline test hook supplies its own launcher, so it must not force a real
+      // Playwright install just to read the executable path.
+      executablePath: browserTestHooks.chromiumLaunch ? undefined : loadPlaywright().executablePath,
       // The UA must change at launch, not in a page script: servers read the request
       // header, and headless Chromium advertises `HeadlessChrome` there.
       args: [
@@ -568,34 +698,48 @@ function getChromiumBrowser(chromium) {
         '--disable-gpu',
         `--user-agent=${USER_AGENT}`,
       ],
-    }).then(browser => {
-      if (!sharedLaunch) {
+    }
+    const launch = (browserTestHooks.chromiumLaunch
+      ? Promise.resolve().then(() => browserTestHooks.chromiumLaunch(launchOptions))
+      : Promise.resolve().then(() => chromium.launch(launchOptions))
+    ).then(browser => {
+      if (launch !== chromiumLaunch || disposed) {
         // Disposed while launching: the fresh browser must not survive.
         void browser.close().catch(() => {})
         throw makeError('WEB_PROVIDER_ERROR: browser disposed during launch')
       }
       browser.on('disconnected', () => {
-        sharedBrowser = undefined
-        sharedLaunch = undefined
+        if (chromiumBrowser === browser) chromiumBrowser = undefined
+        if (launch === chromiumLaunch) chromiumLaunch = undefined
       })
-      sharedBrowser = browser
+      chromiumBrowser = browser
       return browser
     }, error => {
-      sharedLaunch = undefined
+      if (launch === chromiumLaunch) chromiumLaunch = undefined
       throw error
     })
+    chromiumLaunch = launch
   }
-  return sharedLaunch
+  return chromiumLaunch
 }
 
-/** Close the shared browser (idle timeout); in-flight contexts die with it. */
+/** Close both engine handles (idle timeout/dispose); in-flight contexts die with them. */
 function closeSharedBrowser() {
   clearTimeout(idleTimer)
   idleTimer = undefined
-  const browser = sharedBrowser
-  sharedBrowser = undefined
-  sharedLaunch = undefined
-  return browser ? browser.close().catch(() => {}) : Promise.resolve()
+  const closing = []
+  for (const key of ['lightpanda', 'chromium']) {
+    const browser = key === 'lightpanda' ? lightpandaBrowser : chromiumBrowser
+    if (key === 'lightpanda') {
+      lightpandaBrowser = undefined
+      lightpandaLaunch = undefined
+    } else {
+      chromiumBrowser = undefined
+      chromiumLaunch = undefined
+    }
+    if (browser) closing.push(Promise.resolve(browser).then(b => b.close()).catch(() => {}))
+  }
+  return Promise.all(closing).then(() => undefined)
 }
 
 /** Mark the plugin disposed and close the browser; only fiber teardown does this. */
@@ -3232,20 +3376,54 @@ export const inject = ['web']
 
 export function apply(ctx, config = {}) {
   disposed = false
-  timeoutMs = Number(config.timeoutMs) || DEFAULT_TIMEOUT_MS
-  fetchTimeoutMs = Number(config.fetchTimeoutMs) || DEFAULT_FETCH_TIMEOUT_MS
-  maxConcurrency = Number(config.maxConcurrency) || DEFAULT_MAX_CONCURRENCY
-  idleMs = Number(config.idleMs) || DEFAULT_IDLE_MS
+  // Every apply() derives the full runtime state from this config alone. A second apply
+  // (HMR reload, config edit) must not inherit an old CDP URL, binary path or time budget
+  // just because the new config omitted that field.
+  timeoutMs = clampNumber(config.timeoutMs, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, true)
+  fetchTimeoutMs = clampNumber(config.fetchTimeoutMs, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS, DEFAULT_FETCH_TIMEOUT_MS, true)
+  maxConcurrency = clampNumber(config.maxConcurrency, 1, 16, DEFAULT_MAX_CONCURRENCY, true)
+  idleMs = clampNumber(config.idleMs, 0, MAX_IDLE_MS, DEFAULT_IDLE_MS, true)
   // ── 浏览器引擎 ──
-  browserEngine = String(config.browserEngine || 'lightpanda').toLowerCase()
-  if (config.lightpandaCdpUrl) lightpandaCdpUrl = String(config.lightpandaCdpUrl)
-  else if (config.lightpandaPort) lightpandaCdpUrl = `http://127.0.0.1:${config.lightpandaPort}`
-  if (config.lightpandaBin) lightpandaBin = String(config.lightpandaBin)
-  if (config.lightpandaAutoStart !== undefined) lightpandaAutoStart = Boolean(config.lightpandaAutoStart)
-  if (Number(config.lightpandaFailThreshold) > 0) lightpandaFailThreshold = Number(config.lightpandaFailThreshold)
-  if (Number(config.lightpandaCooldownMs) > 0) lightpandaCooldownMs = Number(config.lightpandaCooldownMs)
+  const requestedEngine = typeof config.browserEngine === 'string' ? config.browserEngine.toLowerCase() : ''
+  const nextEngine = VALID_ENGINES.has(requestedEngine) ? requestedEngine : 'lightpanda'
+  const nextCdpUrl = sanitizeCdpUrl(config.lightpandaCdpUrl)
+    ?? (config.lightpandaPort !== undefined
+      ? `http://127.0.0.1:${clampNumber(config.lightpandaPort, 1, 65535, 9222, true)}/`
+      : DEFAULT_LIGHTPANDA_CDP_URL)
+  const nextBin = typeof config.lightpandaBin === 'string' && config.lightpandaBin.trim()
+    ? config.lightpandaBin.trim()
+    : DEFAULT_LIGHTPANDA_BIN
+  if (nextCdpUrl !== lightpandaCdpUrl || nextBin !== lightpandaBin) {
+    // An endpoint/binary change invalidates the cached CDP connection.
+    lightpandaBrowser = undefined
+    lightpandaLaunch = undefined
+  }
+  browserEngine = nextEngine
+  lightpandaCdpUrl = nextCdpUrl
+  lightpandaBin = nextBin
+  lightpandaAutoStart = config.lightpandaAutoStart === undefined
+    ? DEFAULT_LIGHTPANDA_AUTO_START
+    : Boolean(config.lightpandaAutoStart)
+  lightpandaFailThreshold = clampNumber(
+    config.lightpandaFailThreshold, 1, 100, DEFAULT_LIGHTPANDA_FAIL_THRESHOLD, true,
+  )
+  lightpandaCooldownMs = clampNumber(
+    config.lightpandaCooldownMs, 0, MAX_IDLE_MS, DEFAULT_LIGHTPANDA_COOLDOWN_MS, true,
+  )
+  // Reset cooldowns and failure counters so a config reload starts clean.
   lightpandaFailCount = 0
   lightpandaBlockedUntil = 0
+  lightpandaChromiumFallbackUntil = 0
+  engineBlockedUntil.clear()
+  engineProbing.clear()
+
+  /**
+   * Search and fetch both answer over plain HTTP first; that path needs only the Host's
+   * global fetch (Node 18+), not a browser binary and not Playwright. A missing Lightpanda
+   * executable therefore must not disable the provider — `getEngineBrowser` falls back to
+   * Chromium for the small subset of pages that actually need rendering.
+   */
+  const httpAvailable = () => __fetchAvailableOverride ?? typeof globalThis.fetch === 'function'
 
   const provider = {
     id: PROVIDER_ID,
@@ -3256,31 +3434,17 @@ export function apply(ctx, config = {}) {
     },
     available() {
       try {
-        const { existsSync } = require('node:fs')
-        // Lightpanda 模式：二进制存在即可（CDP 端点会在首次搜索时探测/自动拉起）
-        if (browserEngine === 'lightpanda') {
-          if (existsSync(lightpandaBin)) return true
-          // 二进制缺失时退回检查 Playwright 自带 Chromium
-        }
-        // Ask Playwright where its own browser is, so an upgrade that renames the cache
-        // directory does not silently disable the provider.
-        try {
-          const { executablePath } = loadPlaywright()
-          return existsSync(executablePath)
-        } catch {
-          return false
-        }
+        return httpAvailable()
       } catch {
         return false
       }
     },
-    search(request, signal) {
+    async search(request, signal) {
       const query = typeof request?.query === 'string' ? request.query.trim() : ''
       if (!query) throw makeError('WEB_INVALID_QUERY: empty search query', 'WEB_INVALID_QUERY')
-      const maxResults = Number.isFinite(request.maxResults) && request.maxResults > 0
-        ? Math.floor(request.maxResults)
-        : 8
-      return runSearch(query, maxResults, timeoutMs, signal)
+      const maxResults = clampMaxResults(request.maxResults)
+      if (signal?.aborted) throw cancelledError()
+      return normalizeSearchResult(await runSearch(query, maxResults, timeoutMs, signal), maxResults)
     },
   }
 
@@ -3292,14 +3456,20 @@ export function apply(ctx, config = {}) {
       zh: '优先用本地 Lightpanda 引擎（失败时回落到无头 Chromium）打开网页，只返回正文内容，去掉导航、推广和链接列表。',
     },
     available: provider.available,
-    fetch(request, signal) {
+    async fetch(request, signal) {
       const url = typeof request?.url === 'string' ? request.url.trim() : ''
       try {
         validateFetchUrl(url)
       } catch (error) {
         throw makeError(`WEB_INVALID_URL: ${error.message.replace(/^WEB_INVALID_URL: /, '')}`, 'WEB_INVALID_URL')
       }
-      return runFetch(url, fetchTimeoutMs, signal)
+      if (signal?.aborted) throw cancelledError()
+      const result = await runFetch(url, fetchTimeoutMs, signal)
+      // The DSH seam expects { url, statusCode, body, truncated } with real content.
+      if (!result || typeof result.statusCode !== 'number' || !result.body || typeof result.body.content !== 'string') {
+        throw makeError('WEB_FETCH_FAILED: provider returned an incomplete result', 'WEB_FETCH_FAILED')
+      }
+      return result
     },
   }
 
@@ -3370,13 +3540,16 @@ export function apply(ctx, config = {}) {
       },
       async execute(args, exec) {
         const queries = Array.isArray(args?.queries) ? args.queries.map(q => String(q).trim()).filter(Boolean) : []
-        if (queries.length === 0) throw new Error('queries must contain at least one non-empty string')
-        const max = Number.isFinite(args?.maxResults) && args.maxResults > 0 ? Math.floor(args.maxResults) : 8
+        if (queries.length === 0) {
+          throw makeError('WEB_INVALID_QUERY: queries must contain at least one non-empty string', 'WEB_INVALID_QUERY')
+        }
+        const max = clampMaxResults(args?.maxResults)
+        if (exec?.signal?.aborted) throw cancelledError()
         const results = []
         const sources = []
         const seen = new Set()
         for (const q of queries) {
-          const r = await runSearch(q, max, timeoutMs, exec?.signal)
+          const r = normalizeSearchResult(await runSearch(q, max, timeoutMs, exec?.signal), max)
           if (r?.content) results.push(r.content)
           for (const s of r?.sources ?? []) {
             if (seen.has(s.url)) continue
@@ -3390,7 +3563,10 @@ export function apply(ctx, config = {}) {
   }
 
   // On disposal or HMR reload: unregister, close the shared browser and drop the cache.
+  let disposedEffect = false
   ctx.effect(() => () => {
+    if (disposedEffect) return
+    disposedEffect = true
     disposeSearch()
     disposeFetch()
     for (const dispose of disposers) { try { dispose() } catch {} }
@@ -3405,6 +3581,7 @@ export function apply(ctx, config = {}) {
 export {
   makeError, cancelledError, blockHost, validateFetchUrl, fetchRedirectSafe, isChineseQuery,
   isPureChineseQuery, withAbort, reasonOf, isSoBlockedHtml,
+  clampNumber, clampMaxResults, sanitizeCdpUrl, normalizeSearchResult,
   normalizedQueryKey, readPageCache, writePageCache, clearPageCache,
   decodeEntities, isEngineInternal, keepSource, parseBingHtml, parseSoHtml, parseBaiduHtml,
   queryTokens, relevanceScore, degradedRetryQuery, stripTimeTerms, keepRelevant, mergeSupplement,
@@ -3415,7 +3592,10 @@ export {
   searchTermLists, runTermSearch, attemptSearchHttp, fetchEnginePage, runSearch, runFetch,
   attemptSearchAny, acquireSlot, releaseSlot, engineBlockedUntil, engineProbing,
   bingEnsearch, bingSearchUrl, searchAcceptLanguage, unwrapBingRedirect, canonicalUrlKey,
-  DEFAULT_TIMEOUT_MS, MAX_TERMS, RRF_K, BM25_K1, BM25_B, RRF_WEIGHT, BM25_WEIGHT,
+  getEngineBrowser, getChromiumBrowser, getLightpandaBrowser, closeSharedBrowser, shutdownBrowser,
+  noteLightpandaFailure, noteLightpandaSuccess, DEFAULT_TIMEOUT_MS, DEFAULT_FETCH_TIMEOUT_MS,
+  DEFAULT_MAX_CONCURRENCY, DEFAULT_IDLE_MS, MAX_RESULTS_CAP, DEFAULT_MAX_RESULTS,
+  MAX_TERMS, RRF_K, BM25_K1, BM25_B, RRF_WEIGHT, BM25_WEIGHT,
   DEGRADED_RELEVANCE, SUPPLEMENT_BELOW_RESULTS, PAGE_CACHE_TTL_MS, ARTICLE_CACHE_TTL_MS,
   HTTP_FETCH_MIN_PROSE_CHARS, MAX_CONTENT_CHARS, MIN_FALLBACK_REMAINING_MS,
 }
