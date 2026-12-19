@@ -24,6 +24,7 @@
  * navigation, scraping).
  */
 import { createRequire } from 'node:module'
+import { lookup as dnsLookup } from 'node:dns/promises'
 import net from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -83,6 +84,18 @@ const DEFAULT_HTTP_FETCH_BUDGET_MS = 8000
  * paywall stub stays far below.
  */
 const HTTP_FETCH_MIN_PROSE_CHARS = 400
+/**
+ * Time reserved out of the fetch budget for closing the page/context after the browser
+ * has the article, so teardown does not overrun the caller's timeout.
+ */
+const BROWSER_TAIL_RESERVE_MS = 1500
+/** Settle time after `domcontentloaded`, while client-rendered prose streams in. */
+const BROWSER_SETTLE_MS = 1200
+/**
+ * The browser leg is skipped when less than this remains: launching a browser and
+ * navigating cannot finish in that time, so the earlier (cheaper) failure is reported.
+ */
+const BROWSER_MIN_BUDGET_MS = 3000
 /** Upper bound for a single navigation/scrape operation. */
 const MAX_OP_TIMEOUT_MS = 15000
 /** Wall-clock cap for the quality-upgrade prefetch, independent of the search budget. */
@@ -247,38 +260,194 @@ function loadChromium() {
 // SSRF guard for user-controlled fetch URLs.
 // ---------------------------------------------------------------------------
 
-function blockHost(hostname) {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return true
-  if (net.isIP(host) === 4) {
-    const [a, b, c] = host.split('.').map(Number)
-    return a === 0 || a === 10 || a === 127 || a === 169 && b === 254
-      || a === 172 && b >= 16 && b <= 31
-      || a === 192 && b === 168
-      || a === 100 && b >= 64 && b <= 127
-      || a === 198 && (b === 18 || b === 19)
-      || a >= 224 || (a === 192 && b === 0 && c === 0)
-      || (a === 192 && b === 0 && c === 2)
-      || (a === 198 && b === 51 && c === 100)
-      || (a === 203 && b === 0 && c === 113)
+/**
+ * Node's transport error codes, mapped to the fetch vocabulary.
+ *
+ * The callers translate browser errors into the same codes (see `classifyBrowserError`),
+ * so one URL reports `WEB_FETCH_TIMEOUT` whether the HTTP leg or the browser leg ran out
+ * of budget, and the message never contains a `TypeError: fetch failed` or a CDP stack.
+ */
+const NETWORK_ERROR_CODES = new Map([
+  ['ENOTFOUND', ['WEB_FETCH_FAILED', 'host not found']],
+  ['EAI_AGAIN', ['WEB_FETCH_FAILED', 'DNS lookup failed']],
+  ['ECONNREFUSED', ['WEB_FETCH_FAILED', 'connection refused']],
+  ['ECONNRESET', ['WEB_FETCH_FAILED', 'connection reset']],
+  ['EHOSTUNREACH', ['WEB_FETCH_FAILED', 'host unreachable']],
+  ['ENETUNREACH', ['WEB_FETCH_FAILED', 'network unreachable']],
+  ['ETIMEDOUT', ['WEB_FETCH_TIMEOUT', 'connection timed out']],
+  ['UND_ERR_CONNECT_TIMEOUT', ['WEB_FETCH_TIMEOUT', 'connect timed out']],
+  ['UND_ERR_HEADERS_TIMEOUT', ['WEB_FETCH_TIMEOUT', 'response headers timed out']],
+  ['UND_ERR_BODY_TIMEOUT', ['WEB_FETCH_TIMEOUT', 'response body timed out']],
+  ['UND_ERR_SOCKET', ['WEB_FETCH_FAILED', 'connection closed']],
+  ['EPROTO', ['WEB_FETCH_FAILED', 'TLS handshake failed']],
+  ['CERT_HAS_EXPIRED', ['WEB_FETCH_FAILED', 'TLS certificate has expired']],
+  ['UNABLE_TO_VERIFY_LEAF_SIGNATURE', ['WEB_FETCH_FAILED', 'TLS certificate could not be verified']],
+  ['ERR_TLS_CERT_ALTNAME_INVALID', ['WEB_FETCH_FAILED', 'TLS certificate does not match the host']],
+])
+
+/**
+ * Map a thrown transport error to a coded error with a short, safe message.
+ *
+ * Classification is by signal first: an abort is the caller's or our timeout, never a
+ * network fault, and the distinction is what lets `runFetch` tell "timed out" from
+ * "server refused us". Unknown errors keep their own code when they already have one;
+ * anything else becomes `WEB_FETCH_FAILED` with the original message as `cause` only,
+ * so no stack text reaches the model.
+ */
+function mapNetworkError(error, signal, url) {
+  if (error?.code && /^WEB_/.test(error.code)) return error
+  if (signal?.aborted) return reasonOf(signal)
+  const cause = error?.cause ?? error
+  const causeCode = cause?.code ?? error?.code ?? ''
+  const mapped = NETWORK_ERROR_CODES.get(causeCode)
+  if (mapped) {
+    const coded = makeError(`${mapped[0]}: ${mapped[1]}${url ? ` for ${url}` : ''}`, mapped[0])
+    coded.cause = cause
+    return coded
   }
-  if (net.isIP(host) === 6) {
-    return host === '::1' || host === '::' || /^f[cd]/i.test(host)
-      || /^fe[89ab]/i.test(host) || /^ff/i.test(host)
-      || /^::ffff:/i.test(host)
+  const message = String(cause?.message ?? error?.message ?? 'unknown error').split('\n')[0].slice(0, 200)
+  const fallback = makeError(`WEB_FETCH_FAILED: ${message}`, 'WEB_FETCH_FAILED')
+  fallback.cause = cause
+  return fallback
+}
+
+/** Longest URL accepted; longer ones are almost always generated or hostile. */
+const MAX_URL_LENGTH = 2048
+/** Redirect hops followed before the chain is refused. */
+const MAX_REDIRECTS = 5
+/**
+ * Cap on the decoded article text kept in memory.
+ *
+ * `response.text()` reads the WHOLE body, so a multi-hundred-megabyte page would be
+ * downloaded and decoded before `MAX_CONTENT_CHARS` ever applied. This bounds the bytes
+ * actually pulled off the socket: UTF-8 Chinese is 3 bytes per character, so 3x the
+ * character cap plus headroom still covers a full article before extraction.
+ */
+const MAX_ARTICLE_BYTES = MAX_CONTENT_CHARS * 3 + 512 * 1024
+
+/**
+ * Whether one IPv4 address (dotted quad) is private, loopback, link-local, metadata or
+ * otherwise not publicly routable. Every range here is one the plugin must never fetch:
+ * they reach the host itself, its LAN, or a cloud metadata endpoint that hands out
+ * credentials. Documentation ranges are included because they are never real content.
+ */
+function isBlockedIpv4(host) {
+  const parts = host.split('.').map(Number)
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false
+  const [a, b, c] = parts
+  return a === 0                          // "this network" (0.0.0.0/8)
+    || a === 10                           // RFC 1918
+    || a === 127                          // loopback
+    || a === 169 && b === 254             // link-local, incl. 169.254.169.254 metadata
+    || a === 172 && b >= 16 && b <= 31    // RFC 1918
+    || a === 192 && b === 168             // RFC 1918
+    || a === 100 && b >= 64 && b <= 127   // carrier-grade NAT
+    || a === 198 && (b === 18 || b === 19) // benchmarking
+    || a >= 224                           // multicast, reserved, broadcast
+    || (a === 192 && b === 0 && (c === 0 || c === 2))
+    || (a === 198 && b === 51 && c === 100)
+    || (a === 203 && b === 0 && c === 113)
+}
+
+/** Expand one IPv6 text address to its eight 16-bit groups, or undefined if malformed. */
+function ipv6Groups(host) {
+  let text = host.toLowerCase()
+  // A zone id (fe80::1%eth0) names an interface on the local host; never fetchable.
+  if (text.includes('%')) return undefined
+  // An embedded dotted quad (::ffff:127.0.0.1) becomes its two hex groups.
+  const lastColon = text.lastIndexOf(':')
+  if (text.slice(lastColon + 1).includes('.')) {
+    const v4 = text.slice(lastColon + 1)
+    if (net.isIP(v4) !== 4) return undefined
+    const [a, b, c, d] = v4.split('.').map(Number)
+    text = text.slice(0, lastColon + 1) + ((a << 8) | b).toString(16) + ':' + ((c << 8) | d).toString(16)
   }
+  const [head, tail, ...rest] = text.split('::')
+  if (rest.length > 0) return undefined
+  const toGroups = (part) => (part ? part.split(':') : [])
+  const headGroups = toGroups(head)
+  const tailGroups = tail === undefined ? [] : toGroups(tail)
+  const fill = tail === undefined ? [] : new Array(8 - headGroups.length - tailGroups.length).fill('0')
+  if (tail !== undefined && fill.length < 0) return undefined
+  const all = [...headGroups, ...fill, ...tailGroups]
+  if (all.length !== 8 || all.some((group) => !/^[0-9a-f]{1,4}$/.test(group))) return undefined
+  return all.map((group) => Number.parseInt(group, 16))
+}
+
+/**
+ * Whether one IPv6 address is loopback, link-local, unique-local, multicast, or embeds
+ * an IPv4 address that is itself blocked (mapped `::ffff:a.b.c.d`, NAT64 `64:ff9b::/96`,
+ * 6to4 `2002::/16`, IPv4-compatible `::a.b.c.d`). Each embedded form can reach the IPv4
+ * destination from a dual-stack or translating host, so a textual prefix test is not
+ * enough — the address has to be expanded and its IPv4 payload re-checked.
+ */
+function isBlockedIpv6(host) {
+  const groups = ipv6Groups(host)
+  if (groups === undefined) return false
+  const [g0, g1, g2, g3, g4, g5, g6, g7] = groups
+  const zeroPrefix = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0
+  if (groups.every((group) => group === 0)) return true                 // ::
+  if (zeroPrefix && g5 === 0 && g6 === 0 && g7 === 1) return true       // ::1
+  if (zeroPrefix && g5 === 0xffff) return true                          // ::ffff:a.b.c.d
+  if (zeroPrefix && g5 === 0 && !(g6 === 0 && g7 === 0)) {
+    // ::a.b.c.d (deprecated IPv4-compatible): blocked unless it embeds a public IPv4.
+    return isBlockedIpv4(`${g6 >> 8}.${g6 & 0xff}.${g7 >> 8}.${g7 & 0xff}`)
+  }
+  if (g0 === 0x64 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
+    return isBlockedIpv4(`${g6 >> 8}.${g6 & 0xff}.${g7 >> 8}.${g7 & 0xff}`) // NAT64
+  }
+  if (g0 === 0x2002) return isBlockedIpv4(`${g1 >> 8}.${g1 & 0xff}.${g2 >> 8}.${g2 & 0xff}`) // 6to4
+  if ((g0 & 0xfe00) === 0xfc00) return true                             // fc00::/7 unique-local
+  if ((g0 & 0xffc0) === 0xfe80) return true                             // fe80::/10 link-local
+  if ((g0 & 0xff00) === 0xff00) return true                             // ff00::/8 multicast
+  if (g0 === 0x100 && g1 === 0 && g2 === 0 && g3 === 0) return true     // 100::/64 discard
+  if (g0 === 0x2001 && g1 < 0x200) return true                          // 2001::/23 special purpose (Teredo, ORCHID, benchmarking)
+  if (g0 === 0x2001 && g1 === 0xdb8) return true                        // 2001:db8::/32 documentation
   return false
 }
 
+/**
+ * Whether a hostname (or literal IP) must never be fetched.
+ *
+ * A literal is decided by address range. A DNS name is decided by name only: `.local`
+ * (mDNS), `.internal`, `.localhost`, `localhost` itself and the RFC 6761 special-use
+ * names. Addresses a name RESOLVES to are checked separately by `assertHostResolvesPublic`,
+ * because that needs a resolver and this function is deliberately synchronous.
+ */
+function blockHost(hostname) {
+  const host = String(hostname ?? '').toLowerCase().replace(/^\[|\]$/g, '')
+  if (host === '') return true
+  const family = net.isIP(host)
+  if (family === 4) return isBlockedIpv4(host)
+  if (family === 6) return isBlockedIpv6(host)
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return true
+  // RFC 6761 special-use names: example.* is reserved documentation, .test and .invalid
+  // never resolve, .onion is only reachable through Tor.
+  return host.endsWith('.example') || host.endsWith('.test') || host.endsWith('.invalid') || host.endsWith('.onion')
+}
+
+/**
+ * Parse and validate one fetch URL: http(s) only, no embedded credentials, bounded
+ * length, and a host that is not a private literal or special-use name.
+ */
 function validateFetchUrl(url) {
+  const input = typeof url === 'string' ? url.trim() : ''
+  if (input.length > MAX_URL_LENGTH) {
+    throw makeError(`WEB_INVALID_URL: URL exceeds the maximum length of ${MAX_URL_LENGTH}`, 'WEB_INVALID_URL')
+  }
   let parsed
   try {
-    parsed = new URL(url)
+    parsed = new URL(input)
   } catch {
     throw makeError('WEB_INVALID_URL: invalid URL', 'WEB_INVALID_URL')
   }
   if (!/^https?:$/i.test(parsed.protocol)) {
     throw makeError('WEB_INVALID_URL: only http(s) URLs are supported', 'WEB_INVALID_URL')
+  }
+  // `https://user:pass@host/` would send the credentials to a host of the caller's
+  // choosing, and they would then appear in every error message and log line.
+  if (parsed.username || parsed.password) {
+    throw makeError('WEB_INVALID_URL: credentials in URLs are not allowed', 'WEB_INVALID_URL')
   }
   if (blockHost(parsed.hostname)) {
     throw makeError('WEB_INVALID_URL: private or local addresses are not allowed', 'WEB_INVALID_URL')
@@ -286,19 +455,97 @@ function validateFetchUrl(url) {
   return parsed.toString()
 }
 
-async function fetchRedirectSafe(url, init) {
-  let current = validateFetchUrl(url)
-  for (let redirects = 0; redirects <= 5; redirects++) {
-    const response = await fetch(current, { ...init, redirect: 'manual' })
-    if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get('location')
-      if (!location) throw makeError('WEB_FETCH_FAILED: redirect without location', 'WEB_FETCH_FAILED')
-      current = validateFetchUrl(new URL(location, current).toString())
-      continue
-    }
-    return response
+/**
+ * The DNS resolver the SSRF guard uses. Overridable so tests can exercise name-based
+ * blocking without touching the network; `undefined` means "use the real one", which is
+ * what production always does. See `setDnsResolverForTests`.
+ */
+let dnsResolver
+
+/**
+ * Install (or, with `undefined`, clear) a fake resolver for tests.
+ *
+ * A test that stubs `globalThis.fetch` must not also resolve real hostnames, or it would
+ * depend on the network it is meant to replace. The fake receives `(host, options)` and
+ * returns the same shape as `dns.promises.lookup(host, { all: true })`.
+ */
+function setDnsResolverForTests(resolver) {
+  dnsResolver = typeof resolver === 'function' ? resolver : undefined
+}
+
+/**
+ * Resolve a hostname and reject it when any answer is a private address.
+ *
+ * Literal IPs are answered locally without a lookup. The resolver is a parameter so the
+ * tests never touch DNS. Residual risk: the resolver here and the one the socket uses are
+ * separate lookups, so a TTL-0 record can differ between them (DNS rebinding). Pinning
+ * the resolved address into the connection would close that, but `fetch` has no hook for
+ * it, so the window is documented rather than closed.
+ */
+async function assertHostResolvesPublic(hostname, resolver = dnsResolver ?? dnsLookup) {
+  const host = String(hostname ?? '').toLowerCase().replace(/^\[|\]$/g, '')
+  if (net.isIP(host) !== 0) return
+  let answers
+  try {
+    answers = await resolver(host, { all: true, verbatim: true })
+  } catch (error) {
+    // A resolution failure is not a fetch failure the caller can fix by retrying with a
+    // browser, so it is reported as one coded error rather than leaking getaddrinfo text.
+    throw makeError(`WEB_FETCH_FAILED: cannot resolve ${host}${error?.code ? ` (${error.code})` : ''}`, 'WEB_FETCH_FAILED')
   }
-  throw makeError('WEB_FETCH_FAILED: too many redirects', 'WEB_FETCH_FAILED')
+  const addresses = Array.isArray(answers) ? answers : [answers]
+  if (addresses.length === 0) throw makeError(`WEB_FETCH_FAILED: cannot resolve ${host}`, 'WEB_FETCH_FAILED')
+  for (const answer of addresses) {
+    if (blockHost(answer?.address ?? '')) {
+      throw makeError(`WEB_FETCH_BLOCKED: ${host} resolves to a private address`, 'WEB_FETCH_BLOCKED')
+    }
+  }
+}
+
+/** Drop a redirect/intermediate response so its socket is released before the next hop. */
+async function discardResponse(response) {
+  try {
+    if (typeof response?.body?.cancel === 'function') await response.body.cancel()
+    else if (typeof response?.arrayBuffer === 'function') await response.arrayBuffer()
+  } catch {
+    // Releasing a discarded body is best-effort; the hop result is what matters.
+  }
+}
+
+/**
+ * GET a URL following redirects, validating every hop.
+ *
+ * `fetch(redirect: 'follow')` would validate only the first URL and then hand the
+ * request to any destination the server names, so each hop is followed manually and
+ * re-validated (scheme, credentials, literal address, and DNS answers) before it is
+ * requested. Hops are capped, and every discarded response is released. Network errors
+ * are mapped to codes so callers never see a raw `TypeError: fetch failed`.
+ */
+async function fetchRedirectSafe(url, init = {}) {
+  let current = validateFetchUrl(url)
+  for (let redirects = 0; ; redirects++) {
+    await assertHostResolvesPublic(new URL(current).hostname)
+    let response
+    try {
+      response = await fetch(current, { ...init, redirect: 'manual' })
+    } catch (error) {
+      throw mapNetworkError(error, init.signal, current)
+    }
+    if (!(response.status >= 300 && response.status < 400)) return response
+    const location = response.headers.get('location')
+    await discardResponse(response)
+    if (!location) throw makeError(`WEB_FETCH_FAILED: redirect (HTTP ${response.status}) without location`, 'WEB_FETCH_FAILED')
+    if (redirects >= MAX_REDIRECTS) {
+      throw makeError(`WEB_FETCH_FAILED: exceeded the maximum of ${MAX_REDIRECTS} redirects`, 'WEB_FETCH_FAILED')
+    }
+    let target
+    try {
+      target = new URL(location, current).toString()
+    } catch {
+      throw makeError(`WEB_FETCH_FAILED: invalid redirect location ${JSON.stringify(location.slice(0, 120))}`, 'WEB_FETCH_FAILED')
+    }
+    current = validateFetchUrl(target)
+  }
 }
 
 /** Whether the query contains Chinese characters. */
@@ -2265,20 +2512,40 @@ function stripTags(html) {
   return html.replace(/<[^>]+>/g, '')
 }
 
+/** Named entities worth decoding in prose; anything else is left as written. */
+const NAMED_ENTITIES = {
+  nbsp: ' ', lt: '<', gt: '>', quot: '"', apos: "'", amp: '&', mdash: '—', ndash: '–',
+  hellip: '…', laquo: '«', raquo: '»', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”',
+  middot: '·', bull: '•', copy: '©', reg: '®', trade: '™', times: '×', divide: '÷',
+  deg: '°', plusmn: '±', sup2: '²', sup3: '³', frac12: '½', frac14: '¼', frac34: '¾',
+  larr: '←', rarr: '→', uarr: '↑', darr: '↓', harr: '↔', iexcl: '¡', iquest: '¿',
+  szlig: 'ß', agrave: 'à', aacute: 'á', acirc: 'â', atilde: 'ã', auml: 'ä', aring: 'å',
+  aelig: 'æ', ccedil: 'ç', egrave: 'è', eacute: 'é', ecirc: 'ê', euml: 'ë', igrave: 'ì',
+  iacute: 'í', icirc: 'î', iuml: 'ï', ntilde: 'ñ', ograve: 'ò', oacute: 'ó', ocirc: 'ô',
+  otilde: 'õ', ouml: 'ö', oslash: 'ø', ugrave: 'ù', uacute: 'ú', ucirc: 'û', uuml: 'ü',
+  yacute: 'ý', yuml: 'ÿ',
+}
+
+/**
+ * A numeric character reference, or undefined when the code point is not a legal
+ * character. `String.fromCodePoint` throws `RangeError` outside 0–0x10FFFF and for lone
+ * surrogates, and a single malformed reference (`&#x110000;`) used to abort the whole
+ * extraction; such references are left as written instead.
+ */
 /** Decode the entities that appear in article prose. */
 function decodeFetchEntities(text) {
-  return text
-    .replace(/&nbsp;|&#160;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&mdash;/g, '—')
-    .replace(/&ndash;/g, '–')
-    .replace(/&hellip;/g, '…')
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
-    .replace(/&amp;/g, '&')
+  return String(text ?? '')
+    .replace(/&#[xX]([0-9a-fA-F]+);/g, (whole, hex) => codePointEntity(hex, 16) ?? whole)
+    .replace(/&#(\d+);/g, (whole, dec) => codePointEntity(dec, 10) ?? whole)
+    .replace(/&([a-zA-Z][a-zA-Z0-9]{1,31});/g, (whole, name) => NAMED_ENTITIES[name] ?? whole)
+}
+
+function codePointEntity(digits, radix) {
+  const code = Number.parseInt(digits, radix)
+  if (!Number.isInteger(code) || code < 0 || code > 0x10ffff) return undefined
+  if (code >= 0xd800 && code <= 0xdfff) return undefined
+  if (code === 0) return '\ufffd'
+  return String.fromCodePoint(code)
 }
 
 /** Share of a block's text that sits inside anchors; menus and tag lists score high. */
@@ -2300,6 +2567,74 @@ function isJunkBlock(openTag) {
 }
 
 /**
+ * Opening tags of the generic containers that may wrap a junk region. Each match is
+ * extended to the element's true end by `stripContainer`.
+ */
+const HTML_CONTAINER_TAG_SOURCE = '<(div|aside|nav|section|ul|table|figure|span)\\b([^>]*)>'
+
+/**
+ * Remove an element from its opening tag to the end of its matching close tag.
+ *
+ * A regular expression cannot match balanced nested tags, so depth is counted from the
+ * opening tag: every nested same-name opening increments it and every close decrements it
+ * until the depth returns to zero. An unterminated element runs to the end of the
+ * document, which is what a browser does too, and is dropped with it.
+ *
+ * `source` must start at the opening tag. Returns the document with that element removed,
+ * or the input unchanged when there is no closing tag (which keeps an unbalanced `<div>`
+ * from swallowing the page).
+ */
+function stripContainer(source, tag) {
+  // The scan starts AT the opening tag being removed, so the first token is the element
+  // itself: `skipSelf` swallows it whole and leaves depth at 0 for the nested tags that
+  // follow. Without this the first closing tag only cancelled the wrapper's own open and
+  // the element was never found (every junk container survived).
+  const token = new RegExp(`<${tag}\\b[^>]*>|</${tag}\\s*>`, 'gi')
+  let skipSelf = true
+  let depth = 0
+  for (let match = token.exec(source); match !== null; match = token.exec(source)) {
+    if (skipSelf) {
+      skipSelf = false
+      continue
+    }
+    if (match[0][1] === '/') {
+      // A closing tag at depth 0 ends the element being removed.
+      if (depth === 0) return ` ${source.slice(match.index + match[0].length)}`
+      depth--
+    } else {
+      depth++
+    }
+  }
+  return source
+}
+
+/**
+ * Drop whole chrome containers (cookie banners, sidebars, related-post boxes) from a body.
+ *
+ * The per-element check in `extractArticleHttp` only sees the block's own attributes, so a
+ * `<p>` inside `<div class="cookie-banner">` survived it: only the wrapper carried the
+ * junk class. This scans for container opening tags and removes the junk ones together
+ * with everything inside them, before any block is collected.
+ */
+function stripJunkContainers(body) {
+  const pattern = new RegExp(HTML_CONTAINER_TAG_SOURCE, 'gi')
+  let result = ''
+  let cursor = 0
+  let match
+  while ((match = pattern.exec(body)) !== null) {
+    const tag = match[1].toLowerCase()
+    if (!isJunkBlock(`<${tag} ${match[2]}>`)) continue
+    const tail = stripContainer(body.slice(match.index), tag)
+    if (tail === body.slice(match.index)) continue
+    // Everything before the junk wrapper is kept; the scan resumes after its closing tag.
+    result += body.slice(cursor, match.index)
+    cursor = body.length - tail.length
+    pattern.lastIndex = cursor
+  }
+  return result + body.slice(cursor)
+}
+
+/**
  * Reduce an HTML document to prose without a DOM.
  *
  * The browser extractor above scores candidate containers, which needs real DOM structure.
@@ -2314,6 +2649,23 @@ function extractArticleHttp(html, title) {
     .replace(/<head\b[^>]*>[\s\S]*?<\/head>/i, '')
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(HTTP_DROP_ELEMENTS, ' ')
+  // Drop whole chrome containers (cookie banners, sidebars, related-post boxes) before
+  // any block is collected: a `<p>` inside `<div class="cookie-banner">` would otherwise
+  // survive the per-element check, because only the wrapper carries the junk class.
+  body = stripJunkContainers(body)
+    // Preserve block boundaries before tags are stripped: `<div>`/`<br>` between two
+    // sentences must become a paragraph break, not a space, or a whole page collapses
+    // into one line and the block scan below finds no structure to score.
+    .replace(/<\/(p|div|section|article|main|li|td|th|h[1-6]|blockquote|pre|figcaption|dd|dt)>/gi, '$&\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+
+  // Pick the densest prose container when the page offers a real one (`<article>`,
+  // `<main>`, or a `role="main"` block). A page that wraps its article in a shell with
+  // menus would otherwise interleave the menus with the prose; the shell that scores
+  // best by text length, minus a penalty for anchor-heavy blocks, wins. When no candidate
+  // clears the floor, the whole body is scanned, which is the old behaviour.
+  const container = pickProseContainer(body)
+  if (container !== undefined) body = container
 
   const lines = []
   const seen = new Set()
@@ -2330,8 +2682,14 @@ function extractArticleHttp(html, title) {
     if (text.length < 2) continue
     // Short, link-dominated lines are menus and tag lists; headings are kept regardless.
     if (text.length < 40 && anchorShare(inner) > 0.4 && !/^h[1-6]$/.test(tag)) continue
-    if (seen.has(text)) continue
-    seen.add(text)
+    // A `<li>` that is entirely one anchor and no sentence punctuation is a navigation
+    // entry (sidebar, breadcrumb, "related" list) even when it is long.
+    if (tag === 'li' && anchorShare(inner) > 0.85 && !/[.!?。！？]/.test(text)) continue
+    // Duplicate detection on a normalised form: the same sentence often reappears with
+    // different whitespace in a mobile copy of the page.
+    const key = text.toLowerCase().replace(/\s+/g, ' ')
+    if (seen.has(key)) continue
+    seen.add(key)
     lines.push({ tag, text })
   }
 
@@ -2340,6 +2698,176 @@ function extractArticleHttp(html, title) {
     return acc + (/^h[1-6]$/.test(line.tag) ? '\n' : '\n\n') + line.text
   }, '')
   return { text, title }
+}
+
+/** Container elements whose text is candidate prose. */
+const PROSE_CONTAINERS = /<(article|main|section)\b([^>]*)>([\s\S]*?)<\/\1>/gi
+/** Tags whose own text belongs to page chrome, excluded from a container's score. */
+const CHROME_TAGS = /<(nav|header|footer|aside|form|menu)\b[^>]*>[\s\S]*?<\/\1>/gi
+/** Minimum share of text that must survive the junk filter for a container to be trusted. */
+const CONTAINER_MIN_PROSE = 500
+
+/**
+ * The prose container that best explains a page, or undefined to scan the whole body.
+ *
+ * `article`/`main`/`section` are scored by the length of their non-chrome, non-link text.
+ * Nested containers are both candidates; the largest score wins, so an outer `<main>`
+ * that holds the article plus a sidebar still beats a small `<section>` inside it, while a
+ * page with a genuine `<article>` picks it over a wrapper full of menus.
+ */
+function pickProseContainer(body) {
+  let best
+  for (const match of body.matchAll(PROSE_CONTAINERS)) {
+    const inner = match[3].replace(CHROME_TAGS, ' ')
+    const score = proseScore(inner)
+    if (score < CONTAINER_MIN_PROSE) continue
+    if (best === undefined || score > best.score) best = { inner, score }
+  }
+  return best?.inner
+}
+
+/** Length of text that is neither chrome nor anchor labels: a cheap prose signal. */
+function proseScore(inner) {
+  const text = stripTags(inner.replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, ' '))
+    .replace(/\s+/g, ' ')
+    .trim()
+  return text.length
+}
+
+/** MIME types whose body is prose the plugin can extract from (HTML, plain text, JSON). */
+function classifyContentType(contentType) {
+  const mime = String(contentType ?? '').replace(/;.*$/s, '').trim().toLowerCase()
+  if (mime === 'text/html' || mime === 'application/xhtml+xml') return 'html'
+  if (mime === 'text/plain' || mime === 'application/json' || mime.endsWith('+json') || mime === 'application/xml' || mime.endsWith('+xml')) return 'raw'
+  // Other `text/*` types (text/markdown, text/csv, text/xml) are prose too; everything
+  // else — images, PDFs, archives, octet-stream — is a binary this plugin cannot represent.
+  if (mime.startsWith('text/')) return 'raw'
+  return undefined
+}
+
+/** The `charset` parameter of a Content-Type header, lower-cased, or undefined. */
+function parseCharset(contentType) {
+  return /;\s*charset\s*=\s*"?([^";]+)"?/i.exec(String(contentType ?? ''))?.[1]?.trim().toLowerCase()
+}
+
+/**
+ * Whether `bytes` decodes as UTF-8. A page that declares no charset but is valid UTF-8 is
+ * treated as UTF-8; one that is not is almost always a legacy Chinese encoding.
+ */
+function isUtf8(bytes) {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Decode a body to text, honouring the declared charset and falling back to a sniff.
+ *
+ * Node's `TextDecoder` ships GBK/GB18030/Big5/Shift_JIS, so legacy Chinese pages decode
+ * correctly instead of turning into U+FFFD. The order of trust is: the header's charset,
+ * then a `<meta charset>` in the first 2 KB (many servers omit the header), then UTF-8,
+ * then GB18030 — which is a superset of GBK and so decodes the legacy pages this plugin
+ * meets most. `undefined` means the bytes are neither UTF-8 nor plausibly GB18030 text and
+ * are therefore treated as binary.
+ */
+function decodeBodyText(bytes, contentType) {
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 2048))
+  const metaCharset = /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(head)?.[1]?.toLowerCase()
+  const declared = parseCharset(contentType) ?? metaCharset
+  const tryDecode = (label) => {
+    try {
+      return new TextDecoder(label).decode(bytes)
+    } catch {
+      return undefined
+    }
+  }
+  if (declared) {
+    const decoded = tryDecode(declared)
+    if (decoded !== undefined) return decoded
+  }
+  if (isUtf8(bytes)) return new TextDecoder('utf-8').decode(bytes)
+  return tryDecode('gb18030')
+}
+
+/**
+ * Read a response body with a byte cap.
+ *
+ * `response.text()` decodes the whole body, so a hostile or accidental huge page is read
+ * into memory in full before any limit applies. This reads the stream chunk by chunk and
+ * stops at `maxBytes`, releasing the rest of the socket. A `Content-Length` far above the
+ * cap is refused before a single byte of body is read.
+ *
+ * Returns `{ bytes, truncatedByBytes }`. A mock or older runtime without a stream body
+ * falls back to the whole-body read, capped after the fact.
+ */
+async function readResponseCapped(response, maxBytes) {
+  const declared = Number(response.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > maxBytes * 4) {
+    await discardResponse(response)
+    throw makeError(`WEB_FETCH_TOO_LARGE: response declares ${declared} bytes`, 'WEB_FETCH_TOO_LARGE')
+  }
+  const declaredOverCap = Number.isFinite(declared) && declared > maxBytes
+  if (typeof response.body?.getReader !== 'function') {
+    const all = new Uint8Array(await response.arrayBuffer())
+    return { bytes: all.subarray(0, maxBytes), truncatedByBytes: all.length > maxBytes || declaredOverCap }
+  }
+  const reader = response.body.getReader()
+  const chunks = []
+  let total = 0
+  let truncatedByBytes = false
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      const remaining = maxBytes - total
+      if (value.byteLength > remaining) {
+        chunks.push(value.subarray(0, remaining))
+        total += remaining
+        truncatedByBytes = true
+        break
+      }
+      chunks.push(value)
+      total += value.byteLength
+    }
+  } catch (error) {
+    throw mapNetworkError(error, undefined, undefined)
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+  const bytes = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { bytes, truncatedByBytes: truncatedByBytes || declaredOverCap }
+}
+
+/**
+ * Whether an HTML document is an anti-bot interstitial rather than content.
+ *
+ * The markers alone are not enough: a real article ABOUT captchas quotes them, and a
+ * login form on a page that also has 30 KB of prose is not a block page. A page is called
+ * blocked only when a marker is present AND the document carries almost no text — the
+ * measured interstitial (36kr.com) is a 25 KB page with one line of body text.
+ */
+function isBlockedPage(html) {
+  const head = html.slice(0, 8000)
+  if (!HTTP_BLOCKED_PAGE.test(head)) return false
+  const visible = stripTags(
+    html.replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, ' '),
+  ).replace(/\s+/g, ' ').trim()
+  return visible.length < HTTP_FETCH_MIN_PROSE_CHARS
+}
+
+/** The document's `<title>`, entity-decoded, or the empty string. */
+function extractTitle(html) {
+  return decodeFetchEntities(stripTags((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) ?? [])[1] ?? ''))
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 /**
@@ -2407,6 +2935,9 @@ async function fetchArticleConditional(url, timeoutMs, signal) {
   try {
     validateFetchUrl(url)
     const response = await fetchRedirectSafe(url, { headers, signal: controller.signal })
+    // The URL actually served, after the redirects that were followed. The DSH fetch
+    // contract reports this one, and it is what the caller must cite.
+    const finalUrl = response.url && /^https?:/i.test(response.url) ? response.url : url
 
     // Not modified: the stored article is still current.
     if (response.status === 304 && cached !== undefined) {
@@ -2418,44 +2949,62 @@ async function fetchArticleConditional(url, timeoutMs, signal) {
         response.headers.get('etag') ?? cachedEntry.etag,
         response.headers.get('last-modified') ?? cachedEntry.lastModified,
       )
-      return { ...cached, status: 304, fromCache: true }
+      return { ...cached, status: 304, finalUrl, fromCache: true }
     }
 
     const contentType = response.headers.get('content-type') ?? ''
     const status = response.status
-    const raw = await response.text()
-    if (!/text\/html|application\/xhtml|text\/plain|application\/json/i.test(contentType)) {
-      throw makeError(`WEB_FETCH_FAILED: unsupported content type ${contentType}`, 'WEB_FETCH_FAILED')
+    // A 304 with no stored body (first fetch of a URL the cache evicted between the
+    // request and the response) carries nothing usable; report it as the failure it is
+    // rather than returning an empty article.
+    if (status === 304) {
+      throw makeError(`WEB_FETCH_FAILED: HTTP 304 for ${url} without a cached copy`, 'WEB_FETCH_FAILED')
     }
-    if (/application\/json|text\/plain/i.test(contentType)) {
-      const result = { kind: 'raw', status, content: raw, contentType, fromCache: false }
+    const kind = classifyContentType(contentType)
+    if (kind === undefined) {
+      await discardResponse(response)
+      throw makeError(`WEB_FETCH_FAILED: unsupported content type ${contentType || 'unknown'}`, 'WEB_FETCH_FAILED')
+    }
+    // Read with a byte cap and decode with the declared charset: the body is untrusted
+    // input, and `response.text()` would read an unbounded one and assume UTF-8.
+    const { bytes, truncatedByBytes } = await readResponseCapped(response, MAX_ARTICLE_BYTES)
+    const raw = decodeBodyText(bytes, contentType) ?? ''
+    if (raw.length === 0 && bytes.length > 0) {
+      throw makeError(`WEB_FETCH_FAILED: undecodable binary body from ${url}`, 'WEB_FETCH_FAILED')
+    }
+    // `truncated` here means the BODY was cut at the byte cap; the 30k-character output cap
+    // is applied (and reported) by `runFetch`, which is the only place that knows the
+    // final shape the caller sees.
+    const truncated = truncatedByBytes
+    if (kind === 'raw') {
+      const result = { kind: 'raw', status, content: raw, contentType, truncated, finalUrl, fromCache: false }
       // Raw payloads (a README served as text/plain, an API response) are the most stable
       // documents of all, so they are cached too — omitting them left `raw.githubusercontent`
       // refetching in full on every call while HTML pages revalidated.
-      if (raw.length > 0) {
+      if (raw.length > 0 && status < 400) {
         writeArticleCache(url, result, response.headers.get('etag'), response.headers.get('last-modified'))
       }
       return result
     }
-    if (status >= 400) {
-      throw makeError(`WEB_FETCH_FAILED: HTTP ${status} from ${url}`, 'WEB_FETCH_FAILED')
-    }
-    if (HTTP_BLOCKED_PAGE.test(raw.slice(0, 8000))) {
+    if (status < 400 && isBlockedPage(raw)) {
       throw makeError(`WEB_FETCH_BLOCKED: ${url} served an anti-bot page (HTTP)`, 'WEB_FETCH_BLOCKED')
     }
-    const title = decodeFetchEntities(stripTags((raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i) ?? [])[1] ?? '')).trim()
+    const title = extractTitle(raw)
     const article = extractArticleHttp(raw, title)
-    const result = { kind: 'html', status, content: article.text, title, contentType, fromCache: false }
+    // An error status is a RESULT, not a throw (DSH web seam): the status code is part of
+    // the resource state, so the error page's prose is returned with it. Only 5xx pages
+    // that rendered nothing at all are reported as failures below.
+    const result = { kind: 'html', status, content: article.text, title, contentType, truncated, finalUrl, fromCache: false }
     // Only store articles that produced real prose: a thin extraction would otherwise be
-    // served from cache for a day.
-    if (article.text.length >= HTTP_FETCH_MIN_PROSE_CHARS) {
+    // served from cache for a day. Error pages are never stored.
+    if (status < 400 && !truncated && article.text.length >= HTTP_FETCH_MIN_PROSE_CHARS) {
       writeArticleCache(url, result, response.headers.get('etag'), response.headers.get('last-modified'))
     }
     return result
   } catch (error) {
     if (signal?.aborted) throw reasonOf(signal)
     if (error?.code) throw error
-    throw makeError(`WEB_FETCH_FAILED: ${error.message}`, 'WEB_FETCH_FAILED')
+    throw mapNetworkError(error, controller.signal, url)
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', onAbort)
@@ -2606,10 +3155,86 @@ async function fetchHttpArticle(url, timeoutMs, signal) {
   }
 }
 
+/** Playwright/Chromium navigation errors, matched on the message text. */
+const BROWSER_ERROR_PATTERNS = [
+  [/net::ERR_NAME_NOT_RESOLVED|net::ERR_NAME_RESOLUTION_FAILED/i, 'WEB_FETCH_FAILED', 'the host name could not be resolved'],
+  [/net::ERR_CONNECTION_REFUSED|net::ERR_CONNECTION_RESET|net::ERR_CONNECTION_CLOSED|net::ERR_CONNECTION_FAILED|net::ERR_EMPTY_RESPONSE/i, 'WEB_FETCH_FAILED', 'the server refused or dropped the connection'],
+  [/net::ERR_TIMED_OUT|net::ERR_TIMEDOUT|net::ERR_CONNECTION_TIMED_OUT/i, 'WEB_FETCH_TIMEOUT', 'the page timed out'],
+  [/net::ERR_ABORTED/i, 'WEB_FETCH_FAILED', 'the request was aborted by the page'],
+  [/net::ERR_TOO_MANY_REDIRECTS/i, 'WEB_FETCH_FAILED', 'too many redirects'],
+  [/net::ERR_(INVALID_URL|UNKNOWN_URL_SCHEME|DISALLOWED_URL_SCHEME|UNSAFE_PORT|INVALID_RESPONSE)/i, 'WEB_INVALID_URL', 'the URL could not be loaded'],
+  [/net::ERR_(CERT_|SSL_|BAD_SSL|TLS_)/i, 'WEB_FETCH_FAILED', 'the TLS connection failed'],
+  [/net::ERR_BLOCKED_BY/i, 'WEB_FETCH_BLOCKED', 'the request was blocked'],
+  [/net::ERR_FILE_NOT_FOUND|net::ERR_ACCESS_DENIED/i, 'WEB_FETCH_FAILED', 'the resource could not be read'],
+  [/Timeout \d+ms exceeded/i, 'WEB_FETCH_TIMEOUT', 'the page timed out'],
+  [/Target (page, context or browser )?(has been )?closed|browser has been closed|Browser closed/i, 'WEB_FETCH_FAILED', 'the browser closed unexpectedly'],
+  [/has been disconnected|Session closed|Protocol error/i, 'WEB_FETCH_FAILED', 'the browser connection failed'],
+  [/ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT/i, 'WEB_FETCH_FAILED', 'the connection failed'],
+]
+
+/**
+ * Turn a Playwright navigation failure into a DSH WebError-shaped error.
+ *
+ * Playwright throws `Error` objects whose only useful payload is the message text — the
+ * raw text also carries a "Call log:" block and internal frames that must not reach the
+ * model. Errors that already carry a `WEB_*` code pass through unchanged, and an aborted
+ * signal wins over any message because the caller's cancellation explains the failure.
+ * Pure and synchronous so the taxonomy is unit-testable.
+ */
+function classifyBrowserError(error, { signal, url } = {}) {
+  if (error?.code && /^WEB_/.test(String(error.code))) return error
+  if (signal?.aborted) return cancelledError()
+  if (error?.name === 'AbortError') return cancelledError()
+  const message = String(error?.message ?? error ?? '')
+  for (const [pattern, code, text] of BROWSER_ERROR_PATTERNS) {
+    if (pattern.test(message)) return makeError(`${code}: ${text} (${url ?? 'page'})`, code)
+  }
+  const firstLine = message.split('\n')[0].trim().slice(0, 200)
+  return makeError(`WEB_FETCH_FAILED: the page could not be loaded${firstLine ? ` (${firstLine})` : ''}`, 'WEB_FETCH_FAILED')
+}
+
+/**
+ * URLs a browser navigation passed through, oldest first, including the final one.
+ *
+ * Playwright exposes the chain as `request.redirectedFrom()` links, and `page.url()` is
+ * authoritative for the address the page ended up at (it also differs from the response
+ * URL after a client-side redirect). Both are collected so every address the page
+ * reached is validated before any of its content is returned.
+ */
+function browserNavigationUrls(pageUrl, response) {
+  const urls = new Set()
+  try {
+    for (let request = response?.request?.(); request !== undefined; request = request.redirectedFrom()) {
+      const target = request.redirectedTo?.()
+      if (target?.url) urls.add(target.url())
+    }
+  } catch {
+    // A stubbed or partial response may not implement the request chain.
+  }
+  if (pageUrl) urls.add(pageUrl)
+  return [...urls]
+}
+
+/**
+ * Validate every address a navigation touched: each hop gets the same checks as the
+ * initial URL, so a public page that redirects (or script-navigates) to a private address
+ * is rejected before its content is returned.
+ */
+function validateNavigationUrls(urls) {
+  for (const hop of urls) {
+    if (typeof hop !== 'string' || hop === '') continue
+    validateFetchUrl(hop)
+  }
+}
+
 /** Fetch one URL with the shared browser and return its main content. */
 async function runFetch(url, timeoutMs, callerSignal) {
   validateFetchUrl(url)
   if (callerSignal?.aborted) throw cancelledError()
+  // One budget for the whole call: whatever the HTTP leg consumes is taken from the
+  // browser leg, so the caller's timeout is a bound on the total, not per stage.
+  const startedAt = Date.now()
+  const remainingMs = () => timeoutMs - (Date.now() - startedAt)
 
   // Plain HTTP is tried first and costs no browser process. It is accepted when it yields a
   // substantial amount of prose; a thin result, a block page, or a non-HTML error escalates
@@ -2617,8 +3242,6 @@ async function runFetch(url, timeoutMs, callerSignal) {
   // attempt is capped well below the fetch budget so the browser still has room to work.
   const httpBudget = Math.min(timeoutMs, DEFAULT_HTTP_FETCH_BUDGET_MS)
   let httpFailure
-  const httpStartedAt = Date.now()
-  let spentMs = 0
   try {
     // Conditional when a validator from an earlier fetch is on hand: a 304 returns the
     // stored article instead of re-downloading and re-extracting it.
@@ -2627,7 +3250,7 @@ async function runFetch(url, timeoutMs, callerSignal) {
       const trimmed = quick.content.trim()
       if (trimmed.length === 0) throw makeError('WEB_FETCH_FAILED: no readable content extracted', 'WEB_FETCH_FAILED')
       return {
-        url,
+        url: quick.finalUrl ?? url,
         statusCode: quick.status,
         body: { kind: 'text', content: trimmed.slice(0, MAX_CONTENT_CHARS) },
         truncated: trimmed.length > MAX_CONTENT_CHARS,
@@ -2635,10 +3258,22 @@ async function runFetch(url, timeoutMs, callerSignal) {
     }
     if (quick.content.trim().length >= HTTP_FETCH_MIN_PROSE_CHARS) {
       return {
-        url,
+        url: quick.finalUrl ?? url,
         statusCode: quick.status,
         body: { kind: 'text', content: quick.content.slice(0, MAX_CONTENT_CHARS) },
         truncated: quick.content.length > MAX_CONTENT_CHARS,
+      }
+    }
+    // An error status is a RESULT under the DSH contract, whatever the page length: the
+    // server has answered, so there is nothing for the browser to add. Returning it
+    // directly stops a 404 with a short error page from being escalated to a browser
+    // fetch (and then reported as a fetch failure).
+    if (quick.status >= 400) {
+      return {
+        url: quick.finalUrl ?? url,
+        statusCode: quick.status,
+        body: { kind: 'text', content: quick.content.trim().slice(0, MAX_CONTENT_CHARS) },
+        truncated: quick.content.trim().length > MAX_CONTENT_CHARS,
       }
     }
     // Too little prose to be the article: most likely a client-rendered page.
@@ -2649,9 +3284,6 @@ async function runFetch(url, timeoutMs, callerSignal) {
   } catch (error) {
     if (callerSignal?.aborted) throw cancelledError()
     httpFailure = error
-  } finally {
-    // Whatever the HTTP leg used is deducted from the browser leg below.
-    spentMs = Date.now() - httpStartedAt
   }
 
   let held = false
@@ -2660,8 +3292,12 @@ async function runFetch(url, timeoutMs, callerSignal) {
     held = true
     // The browser leg gets whatever the HTTP attempt left: a page that needed rendering must
     // not be punished for the cheap probe that came before it, but it also must not extend
-    // the caller's budget.
-    const browserBudget = Math.max(3000, timeoutMs - (spentMs ?? 0))
+    // the caller's budget. When the HTTP leg has already spent the whole budget, the
+    // browser is not attempted at all and the HTTP failure is reported instead.
+    const browserBudget = remainingMs() - BROWSER_TAIL_RESERVE_MS
+    if (browserBudget < BROWSER_MIN_BUDGET_MS) {
+      throw httpFailure ?? makeError('WEB_FETCH_TIMEOUT: the fetch budget was exhausted before the browser could run', 'WEB_FETCH_TIMEOUT')
+    }
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(makeError('WEB_FETCH_TIMEOUT', 'WEB_FETCH_TIMEOUT')), browserBudget)
     const signal = controller.signal
@@ -2680,14 +3316,17 @@ async function runFetch(url, timeoutMs, callerSignal) {
         // Fetch navigation gets the whole fetch budget: reference sites and GitHub are
         // slow, and MAX_OP_TIMEOUT_MS (a search-shaped bound) is too tight for them.
         const response = await withAbort(
-          page.goto(url, { waitUntil: 'domcontentloaded', timeout: Math.max(3000, browserBudget - 3000) }),
+          page.goto(url, { waitUntil: 'domcontentloaded', timeout: Math.max(1000, browserBudget - BROWSER_SETTLE_MS - 1000) }),
           signal, reasonOf(signal),
         )
-        validateFetchUrl(page.url())
+        // Validate the address the page actually ended up at, and every redirect hop
+        // before it, so a public URL cannot be turned into a private-address read.
+        const finalUrl = page.url()
+        validateNavigationUrls(browserNavigationUrls(finalUrl, response))
         if (!response) throw makeError(`WEB_FETCH_FAILED: no response from ${url}`, 'WEB_FETCH_FAILED')
         const status = response.status()
         // Let client-rendered prose settle without waiting for every ad request.
-        await withAbort(page.waitForTimeout(1200), signal, reasonOf(signal)).catch(() => {})
+        await withAbort(page.waitForTimeout(Math.min(1200, Math.max(0, remainingMs() - 500))), signal, reasonOf(signal)).catch(() => {})
         const article = await withAbort(page.evaluate(extractArticle), signal, reasonOf(signal))
         const contentType = response.headers()['content-type'] ?? ''
 
@@ -2706,7 +3345,7 @@ async function runFetch(url, timeoutMs, callerSignal) {
           const raw = await withAbort(page.evaluate(() => document.body?.innerText ?? ''), signal, reasonOf(signal))
           const trimmed = raw.trim()
           return {
-            url,
+            url: finalUrl,
             statusCode: status,
             body: { kind: 'text', content: trimmed.slice(0, MAX_CONTENT_CHARS) },
             truncated: trimmed.length > MAX_CONTENT_CHARS,
@@ -2716,7 +3355,7 @@ async function runFetch(url, timeoutMs, callerSignal) {
         // Reference manuals put a whole API on one page; cap the payload and say so.
         const content = article.text
         return {
-          url,
+          url: finalUrl,
           statusCode: status,
           body: { kind: 'text', content: content.slice(0, MAX_CONTENT_CHARS) },
           truncated: content.length > MAX_CONTENT_CHARS,
@@ -2729,13 +3368,17 @@ async function runFetch(url, timeoutMs, callerSignal) {
       if (callerSignal) callerSignal.removeEventListener('abort', onCallerAbort)
     }
   } catch (error) {
+    // Playwright failures arrive as raw Error text; map them once, here, so no stage leaks
+    // "page.goto: net::ERR_..." or a "Call log:" block to the caller.
+    const failure = classifyBrowserError(error, { signal: callerSignal, url })
     // Lightpanda 被验证码 / 反爬中间页拦下时（典型：百度百科需要滑块），
     // 用 Chromium 再试一次。Chromium 的 JS 与 Canvas 实现更完整，能过一部分
     // Lightpanda 过不去的验证，这也是把 Chromium 留作保底的核心用途。
     if (
-      error?.code === 'WEB_FETCH_BLOCKED'
+      failure?.code === 'WEB_FETCH_BLOCKED'
       && browserEngine !== 'chromium'
       && Date.now() >= lightpandaChromiumFallbackUntil
+      && remainingMs() > BROWSER_MIN_BUDGET_MS
     ) {
       lightpandaChromiumFallbackUntil = Date.now() + lightpandaCooldownMs
       try {
@@ -2749,16 +3392,17 @@ async function runFetch(url, timeoutMs, callerSignal) {
           await applyStealth(context)
           const page = await withAbort(context.newPage(), callerSignal, reasonOf(callerSignal))
           const response = await withAbort(
-            page.goto(url, { waitUntil: 'domcontentloaded', timeout: Math.max(3000, timeoutMs - 3000) }),
+            page.goto(url, { waitUntil: 'domcontentloaded', timeout: Math.max(1000, remainingMs() - BROWSER_SETTLE_MS - 1000) }),
             callerSignal, reasonOf(callerSignal),
           )
-          validateFetchUrl(page.url())
-          await withAbort(page.waitForTimeout(1500), callerSignal, reasonOf(callerSignal)).catch(() => {})
+          const finalUrl = page.url()
+          validateNavigationUrls(browserNavigationUrls(finalUrl, response))
+          await withAbort(page.waitForTimeout(Math.min(1500, Math.max(0, remainingMs() - 500))), callerSignal, reasonOf(callerSignal)).catch(() => {})
           const article = await withAbort(page.evaluate(extractArticle), callerSignal, reasonOf(callerSignal))
           if (article.text.trim()) {
             noteLightpandaFailure()
             return {
-              url,
+              url: finalUrl,
               statusCode: response ? response.status() : 200,
               body: { kind: 'text', content: article.text.slice(0, MAX_CONTENT_CHARS) },
               truncated: article.text.length > MAX_CONTENT_CHARS,
@@ -2768,10 +3412,10 @@ async function runFetch(url, timeoutMs, callerSignal) {
           await context.close().catch(() => {})
         }
       } catch {
-        // 兜底也失败：抛原始错误，保持错误语义不变
+        // 兜底也失败：保留首个（已映射的）错误，不替换错误语义。
       }
     }
-    throw error
+    throw failure
   } finally {
     if (held) releaseSlot()
   }
@@ -3286,6 +3930,11 @@ export {
   mergeRanked, isWordLookup, splitQueryTerms, normalizeWeatherQuery, isNoiseSource, titleIsTimeWord,
   onTopicCount, noiseCount, distinctHostCount, mergeTermResults, hostOf, siteOf,
   extractArticleHttp, stripTags, decodeFetchEntities, anchorShare, isJunkBlock,
+  stripJunkContainers, stripContainer,
+  classifyBrowserError, browserNavigationUrls, validateNavigationUrls, classifyContentType,
+  parseCharset, decodeBodyText, readResponseCapped, isBlockedPage, extractTitle, mapNetworkError,
+  assertHostResolvesPublic, setDnsResolverForTests, fetchArticleConditional,
+  MAX_REDIRECTS, MAX_URL_LENGTH, MAX_ARTICLE_BYTES, BROWSER_MIN_BUDGET_MS, BROWSER_TAIL_RESERVE_MS,
   searchTermLists, runTermSearch, attemptSearchHttp, fetchEnginePage, runSearch, runFetch,
   attemptSearchAny, acquireSlot, releaseSlot, engineBlockedUntil, engineProbing,
   DEFAULT_TIMEOUT_MS, MAX_TERMS, RRF_K, BM25_K1, BM25_B, RRF_WEIGHT, BM25_WEIGHT,
