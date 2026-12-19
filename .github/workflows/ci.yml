@@ -1,0 +1,63 @@
+name: CI
+
+# Offline-only test matrix for the DSH web-search (Lightpanda) plugin.
+#
+# The whole suite is hermetic: fetch/DNS/browser are stubbed via seams in index.js
+# (`setDnsResolverForTests`, `__setBrowserTestHooks`, mocked globalThis.fetch), so no
+# network, no Lightpanda binary and no Playwright are required. Verified locally with
+# `unshare -n` (network namespace with no route) — see docs/r3-qa.md.
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    env:
+      # Per-job throwaway cache DB: index.js reads this at module load, so tests never
+      # touch the runner's ~/.cache and jobs cannot leak state into each other.
+      WEB_SEARCH_CACHE_DB: ${{ runner.temp }}/dsh-web-search-ci-${{ matrix.node }}.db
+      # Keep browser autostart off; the suite never launches an engine.
+      LIGHTPANDA_BIN: /nonexistent/lightpanda
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Node version
+        run: node --version
+
+      - name: Unit + contract tests (offline, no browser)
+        run: node --import ./test/setup-cache.mjs --test test/*.test.mjs
+
+      # Offline, mocked-fetch benchmark. No baseline checkout in CI, so it compares the
+      # branch against itself; the step asserts the JSON contract rather than absolute
+      # numbers (timings vary per runner).
+      - name: Deterministic benchmark smoke (offline, mocked fetch)
+        run: |
+          node scripts/bench-deterministic.mjs > "$RUNNER_TEMP/bench.json"
+          node -e '
+            const r = JSON.parse(require("node:fs").readFileSync(process.env.RUNNER_TEMP + "/bench.json", "utf8"));
+            if (!r.comparison || !r.branch) throw new Error("bench: missing comparison/branch");
+            const c = r.comparison;
+            if (c.pageCoalesce4Fetches.branch !== 1) throw new Error("bench: 4 concurrent page fetches must coalesce to 1, got " + c.pageCoalesce4Fetches.branch);
+            if (c.articleCoalesce4Fetches.branch !== 1) throw new Error("bench: 4 concurrent article fetches must coalesce to 1, got " + c.articleCoalesce4Fetches.branch);
+            console.log("bench smoke ok");
+          '

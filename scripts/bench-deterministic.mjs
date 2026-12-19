@@ -21,6 +21,12 @@ const arg = (name, fallback) => {
 const BASELINE = arg('--baseline', '/tmp/bench-baseline-index.mjs')
 const BRANCH = arg('--branch', new URL('../index.js', import.meta.url).pathname)
 
+// The baseline build is optional (it is a local checkout of an older index.js). Without it
+// the comparison is measured branch-vs-branch so the JSON shape stays stable and the script
+// still works on a fresh CI checkout; `baselineSource` records which case was used.
+const { existsSync } = await import('node:fs')
+const HAS_BASELINE = existsSync(BASELINE)
+
 const now = () => Number(process.hrtime.bigint() / 1000n) / 1000
 const median = (xs) => {
   const s = [...xs].sort((a, b) => a - b)
@@ -168,7 +174,7 @@ async function runBuild(label, path) {
   return out
 }
 
-const baseline = await runBuild('baseline', BASELINE)
+const baseline = await runBuild('baseline', HAS_BASELINE ? BASELINE : BRANCH)
 const branch = await runBuild('branch', BRANCH)
 
 const comparison = {
@@ -182,4 +188,9 @@ const comparison = {
   slotsPeak: { baseline: baseline.slots.peak, branch: branch.slots.peak },
 }
 
-console.log(JSON.stringify({ comparison, baseline, branch }, null, 2))
+console.log(JSON.stringify({
+  baselineSource: HAS_BASELINE ? BASELINE : null,
+  comparison,
+  baseline,
+  branch,
+}, null, 2))

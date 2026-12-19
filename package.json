@@ -23,6 +23,12 @@
     }
   },
   "scripts": {
-    "test": "node --import ./test/setup-cache.mjs --test test/*.test.mjs"
+    "test": "node --import ./test/setup-cache.mjs --test test/*.test.mjs",
+    "test:ci": "node scripts/ci-local.mjs",
+    "test:offline": "node scripts/ci-local.mjs --offline-check",
+    "bench:offline": "node scripts/bench-deterministic.mjs"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }
