@@ -1,0 +1,89 @@
+r4 quality eval: 47 queries, module=/root/DSH/worktrees/r4-eval-suite/index.js, delay=4000ms
+ 1/47 zh-general-dt                bing  fallback n=8 on-topic@5=100% gold@3=Y 2225ms
+ 2/47 zh-general-quantum           bing  fallback n=8 on-topic@5=100% gold@3=Y 306ms
+ 3/47 zh-general-raft              bing  fallback n=8 on-topic@5= 20% gold@3=Y 333ms
+ 4/47 zh-general-carbon            bing  fallback n=8 on-topic@5=100% gold@3=n 361ms
+ 5/47 zh-longtail-raft-paper       bing  fallback n=8 on-topic@5= 20% gold@3=Y 328ms
+ 6/47 zh-longtail-forbidden-city   bing  fallback n=3 on-topic@5=100% gold@3=Y 337ms
+ 7/47 zh-longtail-asian-games      bing  fallback n=2 on-topic@5=100% gold@3=Y 333ms
+ 8/47 mixed-howto-python-dt        bing  fallback n=8 on-topic@5= 20% gold@3=Y 309ms
+ 9/47 mixed-howto-node-docs        bing  fallback n=6 on-topic@5=100% gold@3=Y 284ms
+10/47 mixed-howto-git-rebase       bing  fallback n=8 on-topic@5=100% gold@3=Y 319ms
+11/47 en-ml-tutorial               bing           n=7 on-topic@5=100% gold@3=n 320ms
+12/47 en-oauth-pkce                bing           n=8 on-topic@5=100% gold@3=Y 306ms
+13/47 en-rust-borrow               bing           n=8 on-topic@5=100% gold@3=Y 309ms
+14/47 en-fragile-react-cleanup     bing           n=8 on-topic@5=100% gold@3=Y 315ms
+15/47 en-fragile-node-eventloop    bing  fallback n=7 on-topic@5=100% gold@3=Y 282ms
+16/47 en-fragile-asyncio-timeout   bing           n=7 on-topic@5= 20% gold@3=n 324ms
+17/47 en-fragile-typescript-async  bing           n=8 on-topic@5=100% gold@3=Y 334ms
+18/47 en-fragile-hyphen-model      bing           n=8 on-topic@5=100% gold@3=Y 315ms
+19/47 weather-beijing              bing  fallback n=4 on-topic@5=100% gold@3=Y 333ms
+20/47 weather-shanghai-tomorrow    bing  fallback n=4 on-topic@5=100% gold@3=Y 771ms
+21/47 weather-hangzhou-aqi         bing  fallback n=6 on-topic@5= 80% gold@3=Y 316ms
+22/47 weather-chengdu-rain         bing  fallback n=5 on-topic@5=100% gold@3=Y 321ms
+23/47 weather-false-child-movie    bing  fallback n=8 on-topic@5=100% gold@3=n 345ms
+24/47 weather-false-typhoon-fighter bing  fallback n=8 on-topic@5=100% gold@3=n 330ms
+25/47 weather-false-aqi-standard   bing  fallback n=8 on-topic@5=100% gold@3=n 353ms
+26/47 weather-false-temperature-sensor bing  fallback n=8 on-topic@5=100% gold@3=Y 310ms
+27/47 site-zhihu-dt                bing  fallback n=2 on-topic@5=100% gold@3=Y 331ms
+28/47 site-csdn-rust               bing  fallback n=1 on-topic@5=100% gold@3=n 292ms
+29/47 site-github-async            bing           n=1 on-topic@5=100% gold@3=n 389ms
+30/47 fresh-2026-ai-models         bing  fallback n=8 on-topic@5=100% gold@3=n 519ms
+31/47 fresh-today-news             bing  fallback n=4 on-topic@5=100% gold@3=Y 322ms
+32/47 fresh-2026-node              bing           n=8 on-topic@5=100% gold@3=Y 301ms
+33/47 fresh-2026-midyear           bing  fallback n=2 on-topic@5=100% gold@3=Y 285ms
+34/47 nav-python-download          bing  fallback n=2 on-topic@5=100% gold@3=Y 302ms
+35/47 nav-vscode                   bing  fallback n=7 on-topic@5=100% gold@3=Y 283ms
+36/47 nav-chrome                   bing  fallback n=5 on-topic@5=100% gold@3=Y 286ms
+37/47 nav-nodejs                   bing  fallback n=7 on-topic@5=100% gold@3=Y 321ms
+38/47 nav-docker-desktop           bing  fallback n=8 on-topic@5=100% gold@3=n 342ms
+39/47 def-what-is-ml               bing  fallback n=8 on-topic@5=100% gold@3=Y 311ms
+40/47 def-what-is-llm              bing  fallback n=8 on-topic@5= 80% gold@3=Y 326ms
+41/47 def-what-is-tcp              bing  fallback n=3 on-topic@5=100% gold@3=Y 247ms
+42/47 def-what-is-rag              bing  fallback n=8 on-topic@5=100% gold@3=n 264ms
+43/47 cmp-dt-rf                    bing  fallback n=8 on-topic@5=100% gold@3=Y 327ms
+44/47 cmp-python-java              bing  fallback n=2 on-topic@5=100% gold@3=n 363ms
+45/47 cmp-mysql-pg                 bing  fallback n=7 on-topic@5=100% gold@3=n 227ms
+46/47 cmp-rest-graphql             bing  fallback n=1 on-topic@5=100% gold@3=n 273ms
+47/47 cmp-tcp-udp                  bing  fallback n=8 on-topic@5=100% gold@3=Y 322ms
+
+category       n   on-topic@5  goldHit@3  forbid  low@3  uniqHost  dup%  snip%   topic%  median ms  errors  fallback
+--------       -   ----------  ---------  ------  -----  --------  ----  -----   ------  ---------  ------  --------
+zh-general     4   80.0%       75.0%      0       1      6.3       0.0%  100.0%  54.2%   347        0       100.0%
+zh-longtail    3   73.3%       100.0%     0       3      3.3       0.0%  100.0%  30.6%   333        0       100.0%
+mixed-howto    3   73.3%       100.0%     0       0      5.3       0.0%  100.0%  66.7%   309        0       100.0%
+en             3   100.0%      66.7%      0       0      6.3       0.0%  100.0%  61.1%   309        0       0.0%
+en-fragile     5   84.0%       80.0%      0       0      6.0       0.0%  100.0%  40.0%   315        0       20.0%
+weather-true   4   95.0%       100.0%     0       0      3.5       0.0%  100.0%  65.0%   327        0       100.0%
+weather-false  4   100.0%      25.0%      1       0      6.5       0.0%  100.0%  55.0%   338        0       100.0%
+operator-site  3   100.0%      33.3%      0       0      1.0       0.0%  100.0%  83.3%   331        0       66.7%
+freshness      4   100.0%      75.0%      0       0      5.3       0.0%  100.0%  54.8%   312        0       75.0%
+navigational   5   100.0%      80.0%      0       0      4.8       0.0%  100.0%  95.0%   302        0       100.0%
+definition     4   95.0%       75.0%      0       0      5.5       0.0%  100.0%  52.1%   288        0       100.0%
+comparison     5   100.0%      40.0%      0       0      4.4       0.0%  100.0%  48.3%   322        0       100.0%
+TOTAL          47  92.3%       70.2%      1       4      4.9       0.0%  100.0%  58.8%   321        0       80.8%
+
+worst queries (failureScore desc):
+  0.720  en-fragile-asyncio-timeout   on-topic@5=20.0% gold@3=n n=7 bing
+        top3: www.python.org✗, www.jetbrains.com✗, www.runoob.com✗
+  0.587  zh-general-raft              on-topic@5=20.0% gold@3=Y n=8 bing (fallback)
+        top3: baike.baidu.com✗, javaguide.cn✗, zhuanlan.zhihu.com
+  0.587  zh-longtail-raft-paper       on-topic@5=20.0% gold@3=Y n=8 bing (fallback)
+        top3: baike.baidu.com✗, javaguide.cn✗, zhuanlan.zhihu.com
+  0.520  mixed-howto-python-dt        on-topic@5=20.0% gold@3=Y n=8 bing (fallback)
+        top3: dict.revised.moe.edu.tw✗, www.zhihu.com, www.sohu.com✗
+  0.180  def-what-is-llm              on-topic@5=80.0% gold@3=Y n=8 bing (fallback)
+        top3: www.zhihu.com, blog.csdn.net, www.zidianwang.cn✗
+  0.180  weather-hangzhou-aqi         on-topic@5=80.0% gold@3=Y n=6 bing (fallback)
+        top3: www.tianqi.com, www.weather.com.cn, www.hzqx.cn✗
+  0.133  zh-longtail-forbidden-city   on-topic@5=100.0% gold@3=Y n=3 bing (fallback)
+        top3: www.dpm.org.cn, baike.baidu.com, baike.baidu.com
+  0.100  fresh-2026-ai-models         on-topic@5=100.0% gold@3=n n=8 bing (fallback)
+        top3: www.benchleader.com, www.datalearner.com, www.hvoyai.com
+  0.100  site-github-async            on-topic@5=100.0% gold@3=n n=1 bing
+        top3: blog.csdn.net
+  0.100  cmp-python-java              on-topic@5=100.0% gold@3=n n=2 bing (fallback)
+        top3: www.jetbrains.com, docs.python.org
+
+overall: on-topic@5=92.3% goldHit@3=70.2% fallback=80.8% errors=0 median=321ms
+wrote /tmp/r4-baseline-run1.json
