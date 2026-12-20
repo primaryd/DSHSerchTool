@@ -169,7 +169,7 @@ test('isLowValueHost matches the plugin demotion list (and only it)', () => {
   assert.match(LOW_VALUE_HOSTS.source, /baike\\\.baidu\\\.com/)
 })
 
-test('isOnTopic: gold host, topic term in title/snippet/url, and negatives', () => {
+test('isOnTopic: topic term required (R7 semantics); gold host alone no longer sufficient', () => {
   const spec = { goldHosts: ['zhihu.com'], topicTerms: ['决策树'] }
   assert.equal(isOnTopic(src('https://a.com/x', '一文看懂决策树'), spec), true)
   assert.equal(isOnTopic(src('https://a.com/x', '', '决策树 是 一种 分类 模型'), spec), true)
@@ -177,7 +177,9 @@ test('isOnTopic: gold host, topic term in title/snippet/url, and negatives', () 
   assert.equal(isOnTopic(src('https://a.com/Decision-Tree'), { topicTerms: ['decision tree'.replace(' ', '-')] }), true)
   assert.equal(isOnTopic(src('https://a.com/%E5%86%B3%E7%AD%96%E6%A0%91'), spec), true, 'percent-encoded CJK URL')
   assert.equal(isOnTopic(src('https://a.com/decision-tree'), spec), false, 'CJK term is not matched by a Latin path')
-  assert.equal(isOnTopic(src('https://zhuanlan.zhihu.com/p/1', '随便'), spec), true, 'gold host alone is enough')
+  // R7: gold host alone is NO LONGER on-topic — topic term must be present in title/snippet/url.
+  assert.equal(isOnTopic(src('https://zhuanlan.zhihu.com/p/1', '随便'), spec), false, 'gold host without topic term is NOT on-topic (R7)')
+  assert.equal(isOnTopic(src('https://zhuanlan.zhihu.com/p/1', '决策树入门'), spec), true, 'gold host + topic term IS on-topic (R7)')
   assert.equal(isOnTopic(src('https://a.com/x', '天气预报'), spec), false)
   assert.equal(isOnTopic(src(''), spec), false)
   // Case-insensitive for Latin terms.

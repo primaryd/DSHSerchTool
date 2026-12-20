@@ -19,6 +19,7 @@
  *   --limit N       only the first N queries (smoke runs; not for a baseline)
  *   --category C    only queries of category C (repeatable, or comma separated)
  *   --maxResults N  results per query (default 8, clamped by the plugin)
+ *   --fixture PATH  alternative labelled query suite (default: the R4 fixture)
  *   --self-test     run the offline scoring checks and exit
  *
  * Each run uses a fresh temporary WEB_SEARCH_CACHE_DB, so every query is cold.
@@ -41,8 +42,10 @@ import { pathToFileURL } from 'node:url'
 import process from 'node:process'
 
 import { QUALITY_QUERIES_R4, CATEGORY_ORDER } from '../test/fixtures/quality-queries-r4.mjs'
+import { fileURLToPath } from 'node:url'
 
 export const DEFAULT_DELAY_MS = 4000
+export const DEFAULT_FIXTURE_PATH = new URL('../test/fixtures/quality-queries-r4.mjs', import.meta.url)
 export const MIN_DELAY_MS = 1000
 export const RATE_LIMIT_RETRY_MS = 60_000
 export const TOP_K = 5
@@ -99,6 +102,32 @@ const textOf = (source) => [
   safeDecode(source?.url ?? ''),
 ].join(' ').toLowerCase()
 
+// ---------------------------------------------------------------------------
+// Filler-word handling for topic terms (R7 scoring contract)
+// ---------------------------------------------------------------------------
+
+/**
+ * Generic fillers that cannot prove on-topic on their own. A query's
+ * `topicTerms` is effective only through its SPECIFIC terms: a single filler
+ * term in an otherwise-specific list is dropped when it would be the only
+ * specific term. (The term "2026" stays specific for year-scoped queries —
+ * it is the topic; a year is not a filler.)
+ */
+export const FILLER_TERM_SET = new Set([
+  '教程', '新闻', '区别', '对比', '原理', '怎么', '如何', '方法', '原因', '最新',
+  '中文', '入门', '学习', '介绍', '是什么', '推荐', '下载', '官网', '技巧', '注意', '示例',
+  'example', 'tutorial', 'how', 'to', 'what', 'is', 'the', 'and', 'vs', 'news',
+  'guide', 'documentation', 'best', 'review', 'reviews', 'top',
+])
+
+/**
+ * Specific topic terms for a spec: every term that is not pure filler.
+ * Used by `onTopicViaTerm` and `matchedTopicTerms`.
+ */
+export function effectiveTopicTerms(spec) {
+  return (spec?.topicTerms ?? []).filter((t) => t && !FILLER_TERM_SET.has(String(t).toLowerCase()))
+}
+
 function safeDecode(value) {
   const text = String(value ?? '')
   try {
@@ -108,26 +137,58 @@ function safeDecode(value) {
   }
 }
 
-/**
- * On-topic test: host in goldHosts, or title/snippet/url mentions any topic term
- * (case-insensitive substring, matched as a literal). Topic terms are authored
- * from the query and specific enough that a filler word cannot carry the match.
- */
-export function isOnTopic(source, spec) {
-  const host = hostOf(source?.url)
-  if ((spec?.goldHosts ?? []).some((g) => hostMatches(host, g))) return true
+/** Specific topic terms from the spec that appear in a source's text. */
+export function matchedTopicTerms(source, spec) {
+  const terms = effectiveTopicTerms(spec)
+  if (!terms.length) return []
   const text = textOf(source)
-  return (spec?.topicTerms ?? []).some((term) => {
+  return terms.filter((term) => {
     const t = String(term).toLowerCase()
     return t.length > 0 && text.includes(t)
   })
 }
 
-/** True when any gold host is present among the top `k` results. */
-export function goldHitAt(sources, spec, k = GOLD_K) {
+/**
+ * True when the source text mentions enough SPECIFIC topic terms.
+ * A lone filler term (e.g. "教程" in a how-to) does not carry the match.
+ * `spec.minTopicMatches` (default 1) lets comparison/multi-anchor queries
+ * require both anchors: e.g. a Redis-only page is NOT on-topic for
+ * "Redis 和 Memcached 区别" when minTopicMatches is 2.
+ */
+export function onTopicViaTerm(source, spec) {
+  const terms = effectiveTopicTerms(spec)
+  if (!terms.length) return false
+  const need = Math.max(1, Number(spec?.minTopicMatches) || 1)
+  return matchedTopicTerms(source, spec).length >= need
+}
+
+/**
+ * On-topic test, R7 semantics: a source is on topic only when its text
+ * mentions specific topic terms (at least `minTopicMatches`, default 1).
+ * The bare gold-domain shortcut was the R4 blind spot (gold host + off-topic
+ * page counted as on-topic); a gold page that does not say the topic word is
+ * not on topic. Use `goldHostHitAt` / `goldHitAtTopic` for gold metrics.
+ */
+export function isOnTopic(source, spec) {
+  return onTopicViaTerm(source, spec)
+}
+
+/** R4-compat alias: domain-only gold hit (kept so old imports keep working). */
+export const goldHitAt = goldHostHitAt
+
+/** True when any gold host is present among the top `k` results (domain-only). */
+export function goldHostHitAt(sources, spec, k = GOLD_K) {
   return (sources ?? []).slice(0, k).some((s) => {
     const host = hostOf(s?.url)
     return (spec?.goldHosts ?? []).some((g) => hostMatches(host, g))
+  })
+}
+
+/** True when a top-k result both sits on a gold domain and mentions a specific topic term. */
+export function goldHitAtTopic(sources, spec, k = GOLD_K) {
+  return (sources ?? []).slice(0, k).some((s) => {
+    const host = hostOf(s?.url)
+    return (spec?.goldHosts ?? []).some((g) => hostMatches(host, g)) && onTopicViaTerm(s, spec)
   })
 }
 
@@ -257,7 +318,7 @@ export function failureScore(record) {
     + 0.30 * offTop3
     + 0.20 * lowTop3
     + 0.10 * (record.duplicateRate ?? 0)
-    + 0.10 * (record.goldHitAt3 ? 0 : 1)
+    + 0.10 * ((record.goldHitAt3 ?? record.goldHostHitAt3) ? 0 : 1)
   return Math.max(0, Math.min(1, Number(value.toFixed(4))))
 }
 
@@ -304,6 +365,135 @@ export function statusLine(content) {
 }
 
 // ---------------------------------------------------------------------------
+// low-confidence honest signalling
+// ---------------------------------------------------------------------------
+
+/**
+ * Status-line phrases that indicate the plugin signalled low confidence in its
+ * own answer. The set is an explicit, extensible list (r7-quality may add
+ * more phrases; keep this in sync with the plugin's honest-signal text).
+ * Case-insensitive; each phrase is a literal substring.
+ */
+export const LOW_CONFIDENCE_PATTERNS = [
+  '准确性存疑',
+  '低置信',
+  '可能未命中',
+  '结果仅供参考',
+  '未命中查询关键词',
+  /忽略了\s*site/i,
+]
+
+/**
+ * True when the provider status line carries at least one honest
+ * low-confidence phrase. Pure function of the content string so it can be
+ * unit-tested without a plugin.
+ */
+export function lowConfidenceSignaled(content) {
+  const text = String(content ?? '').toLowerCase()
+  if (!text) return false
+  return LOW_CONFIDENCE_PATTERNS.some((p) =>
+    typeof p === 'string' ? text.includes(p.toLowerCase()) : p.test(text),
+  )
+}
+
+/** List of matched phrases/markers, in the order defined in LOW_CONFIDENCE_PATTERNS. */
+export function lowConfidenceMarkers(content) {
+  const text = String(content ?? '').toLowerCase()
+  if (!text) return []
+  return LOW_CONFIDENCE_PATTERNS.filter((p) =>
+    typeof p === 'string' ? text.includes(p.toLowerCase()) : p.test(text),
+  ).map((p) => (typeof p === 'string' ? p : p.source))
+}
+
+// ---------------------------------------------------------------------------
+// window canary
+// ---------------------------------------------------------------------------
+
+export const CANARY_PROBES = [
+  // Known-good probes from the 2026-12-20 07:5x UTC window: when even these
+  // fail, the engine window is degraded and absolute on-topic rates are not
+  // comparable to a normal-window run. Deliberately does NOT include queries
+  // that are known-hard even in a normal window (e.g. `how to center a div`):
+  // those would make every run look degraded.
+  { id: 'cn-good-order', query: '高铁为什么没有安全带', expectOnTopic: true },
+  { id: 'cn-disney', query: '上海迪士尼门票', expectOnTopic: true },
+  { id: 'en-quantum', query: 'quantum entanglement', expectOnTopic: true },
+]
+
+/**
+ * Decide the search-engine window from canary records (each record comes from
+ * `scoreQuery`). Pure function: no network, no clock.
+ *
+ * Returns `{ window: 'normal' | 'degraded' | 'unknown', notes: string[] }`.
+ * A window is `degraded` when at least one probe with `expectOnTopic: true`
+ * produced 0 on-topic results among its top 5, or when the canary run had
+ * errors / empty answers. Otherwise `normal`. `unknown` when no records.
+ */
+export function judgeCanaryWindow(canaryRecords) {
+  const rows = canaryRecords ?? []
+  if (!rows.length) return { window: 'unknown', notes: ['no canary records'] }
+  const notes = []
+  let degraded = false
+  for (const r of rows) {
+    if (r.error) {
+      degraded = true
+      notes.push(`${r.id}: canary errored (${String(r.error).slice(0, 80)})`)
+      continue
+    }
+    if ((r.count ?? 0) === 0) {
+      degraded = true
+      notes.push(`${r.id}: canary returned no results`)
+      continue
+    }
+    const spec = r.__canary ?? r
+    if (spec?.expectOnTopic && (r.onTopicAt5 ?? 0) === 0) {
+      degraded = true
+      notes.push(`${r.id}: expected on-topic but got onTopicAt5=0`)
+    }
+  }
+  return { window: degraded ? 'degraded' : 'normal', notes }
+}
+
+/** Run the canary probes against a loaded plugin and return records + verdict. */
+export async function runCanary(plugin, { delayMs = 3000, maxResults = 8 } = {}) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const records = []
+  for (let i = 0; i < CANARY_PROBES.length; i++) {
+    const probe = CANARY_PROBES[i]
+    const t0 = Date.now()
+    let result
+    try {
+      const r = await plugin.handlers.search.search({ query: probe.query, maxResults })
+      result = { sources: r?.sources ?? [], content: r?.content ?? '', latencyMs: Date.now() - t0 }
+    } catch (error) {
+      result = { sources: [], content: '', latencyMs: Date.now() - t0, error }
+    }
+    const spec = {
+      id: `canary-${probe.id}`,
+      query: probe.query,
+      category: 'canary',
+      language: probe.language ?? 'zh',
+      topicTerms: probe.topicTerms ?? defaultCanaryTopicTerms(probe),
+      goldHosts: probe.goldHosts ?? [],
+      forbidHosts: [],
+      __canary: { id: probe.id, expectOnTopic: probe.expectOnTopic },
+    }
+    const record = scoreQuery(spec, result, result.latencyMs)
+    records.push(record)
+    if (i < CANARY_PROBES.length - 1) await sleep(delayMs)
+  }
+  const verdict = judgeCanaryWindow(records)
+  return { records, verdict }
+}
+
+function defaultCanaryTopicTerms(probe) {
+  if (probe.id === 'cn-good-order') return ['高铁', '安全带', '动车']
+  if (probe.id === 'cn-disney') return ['上海迪士尼', '门票']
+  if (probe.id === 'en-quantum') return ['quantum entanglement', 'entanglement']
+  return []
+}
+
+// ---------------------------------------------------------------------------
 // per-query scoring (pure)
 // ---------------------------------------------------------------------------
 
@@ -319,6 +509,7 @@ export function scoreQuery(spec, result, latencyMs = 0) {
     onTopic: isOnTopic(s, spec),
     lowValue: isLowValueHost(s?.url),
   }))
+  const content = result?.content ?? ''
   const record = {
     id: spec.id,
     query: spec.query,
@@ -331,7 +522,14 @@ export function scoreQuery(spec, result, latencyMs = 0) {
     top3: flags.slice(0, GOLD_K),
     onTopicAt5: round(onTopicRatio(sources, spec, TOP_K)),
     onTopicCount5: flags.filter((f) => f.onTopic).length,
-    goldHitAt3: goldHitAt(sources, spec, GOLD_K),
+    // R4 compat field: domain-only gold hit, now computed as the stronger
+    // domain-only metric (kept under this name so old reports stay readable).
+    goldHitAt3: goldHostHitAt(sources, spec, GOLD_K),
+    goldHostHitAt3: goldHostHitAt(sources, spec, GOLD_K),
+    goldHitAt3Topic: goldHitAtTopic(sources, spec, GOLD_K),
+    noiseAt5: flags.filter((f) => f.lowValue).length,
+    lowConfidenceSignaled: lowConfidenceSignaled(content),
+    lowConfidenceMarkers: lowConfidenceMarkers(content),
     forbidHits: forbidHits(sources, spec, GOLD_K),
     lowValueAt3: flags.slice(0, GOLD_K).filter((f) => f.lowValue).length,
     lowValueAt5: flags.filter((f) => f.lowValue).length,
@@ -342,8 +540,8 @@ export function scoreQuery(spec, result, latencyMs = 0) {
     snippetCoverage: Number(snippetCoverage(sources).toFixed(4)),
     topicCoverage: Number(topicCoverage(sources, spec, TOP_K).toFixed(4)),
     freshness: freshnessRatio(sources, spec, TOP_K),
-    engine: detectEngine(result?.content, sources),
-    status: statusLine(result?.content),
+    engine: detectEngine(content, sources),
+    status: statusLine(content),
   }
   record.failureScore = failureScore(record)
   return record
@@ -387,10 +585,12 @@ export function aggregate(records) {
   const errored = rows.filter((r) => r.error).length
   const withResults = rows.filter((r) => !r.error && r.count > 0).length
   const fallbacks = rows.filter((r) => r.engine?.fallback).length
+  const lowConf = rows.filter((r) => r.lowConfidenceSignaled).length
   const engineCounts = { '360': 0, bing: 0, unknown: 0 }
   for (const r of rows) engineCounts[r.engine?.engine ?? 'unknown'] = (engineCounts[r.engine?.engine ?? 'unknown'] ?? 0) + 1
   const freshnessRows = rows.filter((r) => typeof r.freshness === 'number')
   const latencies = rows.filter((r) => !r.error).map((r) => r.latencyMs)
+  const noiseRows = rows.filter((r) => typeof r.noiseAt5 === 'number')
   return {
     queries: n,
     errors: errored,
@@ -402,8 +602,14 @@ export function aggregate(records) {
         / (rows.reduce((s, r) => s + Math.min(r.count ?? 0, TOP_K), 0) || 1),
     ),
     goldHitAt3Rate: ratio(rows.filter((r) => r.goldHitAt3).length, n),
+    goldHostHitAt3Rate: ratio(rows.filter((r) => r.goldHostHitAt3).length, n),
+    goldHitAt3TopicRate: ratio(rows.filter((r) => r.goldHitAt3Topic).length, n),
     forbidHits: rows.reduce((s, r) => s + (r.forbidHits ?? 0), 0),
     forbidQueryRate: ratio(rows.filter((r) => r.forbidHits > 0).length, n),
+    noiseAt5Total: noiseRows.reduce((s, r) => s + (r.noiseAt5 ?? 0), 0),
+    noiseAt5Rate: ratio(rows.filter((r) => (r.noiseAt5 ?? 0) > 0).length, n),
+    lowConfidenceSignaled: lowConf,
+    lowConfidenceRate: ratio(lowConf, n),
     lowValueAt3Total: rows.reduce((s, r) => s + (r.lowValueAt3 ?? 0), 0),
     lowValueQueryRate: ratio(rows.filter((r) => r.lowValueAt3 > 0).length, n),
     uniqueHostsMean: round(mean(rows, 'uniqueHosts'), 2),
@@ -533,6 +739,29 @@ function parseArgs(argv) {
     categories,
     maxResults: Math.max(1, Number(arg('--maxResults', 8)) || 8),
     selfTest: argv.includes('--self-test'),
+    fixturePath: arg('--fixture', undefined),
+  }
+}
+
+export async function loadFixture(fixturePath) {
+  if (!fixturePath) return { queries: QUALITY_QUERIES_R4, categoryOrder: CATEGORY_ORDER, path: DEFAULT_FIXTURE_PATH.href }
+  const url = pathToFileURL(fixturePath).href
+  const mod = await import(url)
+  const queries = mod.QUALITY_QUERIES ?? mod.QUALITY_QUERIES_R4 ?? mod.QUALITY_QUERIES_R6
+  if (!queries) throw new Error(`fixture ${fixturePath} did not export QUALITY_QUERIES[_R4|_R6]`)
+  // Fixtures may add filler terms (e.g. FILLER_TERMS_R7); register them so
+  // effectiveTopicTerms()/isOnTopic() apply the same rules as the fixture.
+  const fillerTerms = mod.FILLER_TERMS ?? mod.FILLER_TERMS_R7 ?? []
+  for (const term of fillerTerms) {
+    const value = String(term ?? '').trim().toLowerCase()
+    if (value) FILLER_TERM_SET.add(value)
+  }
+  return {
+    queries,
+    categoryOrder: mod.CATEGORY_ORDER ?? mod.CATEGORY_ORDER_R7 ?? mod.CATEGORY_ORDER_R6 ?? CATEGORY_ORDER,
+    labels: mod.CATEGORY_LABELS ?? {},
+    fillerTerms,
+    path: fixturePath,
   }
 }
 
@@ -548,13 +777,24 @@ function selfTest() {
   const spec = { goldHosts: ['zhihu.com'], forbidHosts: ['tianqi.com'], topicTerms: ['决策树'] }
   const checks = [
     ['on-topic keyword', isOnTopic({ url: 'https://a.com/x', title: '一文看懂决策树' }, spec)],
-    ['on-topic gold host', isOnTopic({ url: 'https://zhuanlan.zhihu.com/p/1', title: 'x' }, spec)],
+    ['gold host alone is NOT on-topic', !isOnTopic({ url: 'https://zhuanlan.zhihu.com/p/1', title: 'x' }, spec)],
+    ['gold host + topic term is on-topic', isOnTopic({ url: 'https://zhuanlan.zhihu.com/p/1', title: '决策树 入门' }, spec)],
     ['off-topic', !isOnTopic({ url: 'https://news.com/a', title: '天气预报' }, spec)],
-    ['gold hit', goldHitAt([{ url: 'https://zhuanlan.zhihu.com/p/1' }], spec)],
+    ['filler-only terms do not carry the match', !isOnTopic({ url: 'https://a.com/x', title: '教程 推荐' }, { topicTerms: ['教程', '推荐'] })],
+    ['minTopicMatches 2 rejects one-anchor page', !isOnTopic({ url: 'https://a.com/x', title: 'Redis 缓存详解' }, { topicTerms: ['Redis', 'Memcached'], minTopicMatches: 2 })],
+    ['minTopicMatches 2 accepts both-anchor page', isOnTopic({ url: 'https://a.com/x', title: 'Redis 和 Memcached 的区别' }, { topicTerms: ['Redis', 'Memcached'], minTopicMatches: 2 })],
+    ['minTopicMatches default remains 1', isOnTopic({ url: 'https://a.com/x', title: 'Redis 缓存详解' }, { topicTerms: ['Redis', 'Memcached'] })],
+    ['gold domain hit', goldHostHitAt([{ url: 'https://zhuanlan.zhihu.com/p/1' }], spec)],
+    ['gold + topic hit', goldHitAtTopic([{ url: 'https://zhuanlan.zhihu.com/p/1', title: '决策树' }], spec)],
+    ['gold+topic miss when term absent', !goldHitAtTopic([{ url: 'https://zhuanlan.zhihu.com/p/1', title: 'x' }], spec)],
     ['forbid', forbidHits([{ url: 'https://tianqi.com/bj' }], spec) === 1],
     ['dup rate', duplicateRate([{ url: 'https://a.com/1', title: 'A' }, { url: 'https://www.a.com/1/', title: 'A' }, { url: 'https://b.com/2', title: 'B' }]) === 1 / 3],
     ['snippet coverage', snippetCoverage([{ title: 'T', snippet: 's' }, { title: 'T', snippet: 'T' }]) === 0.5],
     ['failure ranks bad above good', failureScore({ count: 8, onTopicAt5: 0, duplicateRate: 0, top3: [{ onTopic: false, lowValue: true }] }) > failureScore({ count: 8, onTopicAt5: 1, duplicateRate: 0, top3: [{ onTopic: true, lowValue: false }] })],
+    ['low confidence phrases', lowConfidenceSignaled('引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑。')],
+    ['low confidence empty', !lowConfidenceSignaled('本地搜索（HTTP）通过 Bing 搜索「决策树」')],
+    ['canary judge empty', judgeCanaryWindow([]).window === 'unknown'],
+    ['canary judge degraded', judgeCanaryWindow([{ id: 'canary-x', onTopicAt5: 0, count: 3, __canary: { expectOnTopic: true } }]).window === 'degraded'],
     ['fixture >= 40', QUALITY_QUERIES_R4.length >= 40],
   ]
   for (const [name, ok] of checks) console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`)
@@ -565,7 +805,8 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2))
   if (opts.selfTest) process.exit(selfTest() ? 0 : 1)
 
-  const selected = QUALITY_QUERIES_R4.filter((q) => !opts.categories.length || opts.categories.includes(q.category))
+  const fixture = await loadFixture(opts.fixturePath)
+  const selected = fixture.queries.filter((q) => !opts.categories.length || opts.categories.includes(q.category))
   if (!selected.length) {
     console.error(`no queries matched categories: ${opts.categories.join(',')}`)
     process.exit(2)
@@ -616,24 +857,25 @@ async function main() {
   }
 
   const finishedAt = new Date()
-  const summary = summarize(records, CATEGORY_ORDER)
+  const summary = summarize(records, fixture.categoryOrder)
   const report = {
     tool: 'quality-eval-r4',
-    schemaVersion: 1,
+    schemaVersion: 2,
     timestamp: startedAt.toISOString(),
     finishedAt: finishedAt.toISOString(),
     durationSec: Math.round((finishedAt - startedAt) / 1000),
     module: opts.module,
     gitCommit: gitCommit(dirname(new URL(import.meta.url).pathname)),
     node: process.version,
-    options: { delayMs: opts.delay, limit: opts.limit, categories: opts.categories, maxResults: opts.maxResults },
-    fixture: { path: 'test/fixtures/quality-queries-r4.mjs', queries: selected.length, hash: fixtureHash },
+    options: { delayMs: opts.delay, limit: opts.limit, categories: opts.categories, maxResults: opts.maxResults, fixturePath: fixture.path },
+    fixture: { path: fixture.path, queries: selected.length, hash: fixtureHash },
     environment: {
       cacheDb: plugin.cacheDb,
       notes: [
         'Cold cache: fresh WEB_SEARCH_CACHE_DB per run.',
         'Engine identity is read from the provider status line and corroborated by result hosts.',
         'A rate-limited 360 window makes the plugin answer through Bing; that is recorded as fallback.',
+        'schemaVersion 2: R7 scoring semantics — on-topic requires topic-term evidence (gold domain alone no longer counts); goldHitAt3 kept as domain-only metric, goldHitAt3Topic is the domain+topic metric.',
       ],
     },
     summary: { overall: summary.overall, byCategory: summary.byCategory },
