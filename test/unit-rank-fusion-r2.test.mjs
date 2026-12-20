@@ -1,3 +1,4 @@
+import './setup-cache.mjs'
 /**
  * r2 rank-fusion tests. These exercise the ranking/fusion region of index.js only
  * (fuseByRrf / bm25 / rerank / selectDiverse / mergeRanked / near-duplicate dedupe /

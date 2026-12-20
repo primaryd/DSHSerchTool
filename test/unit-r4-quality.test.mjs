@@ -15,6 +15,7 @@ import { stubFetch, createHarness } from './helpers.mjs'
 import {
   soSearchUrl, isSoCaptchaRedirect, isSoBlockedHtml,
   soHealth, resetSoHealth, resetSoPacing, soBudgetAvailable, noteSoOutcome, soProbeCooldownMs,
+  soEndpoints,
   SO_REQUEST_GAP_MS, SO_HEALTH_MAX_REQUESTS, SO_PAGING_ENABLED, SO_PAGES,
   SO_PROBE_COOLDOWN_MS, SO_PROBE_BACKOFF_MAX_MS,
   attemptSearchHttp, clearPageCache, engineBlockedUntil, parseBingHtml, parseSoHtml,
@@ -224,12 +225,18 @@ test('a qcaptcha 302 is recognised without following it, and rests 360', async (
       attemptSearchHttp('so', uniqueCn('captcha'), 8, Date.now() + 8000),
       (error) => error.code === 'WEB_SEARCH_BLOCKED',
     )
-    assert.equal(stub.calls.length, 1, 'the redirect is not followed')
-    assert.equal(stub.calls[0].init.redirect, 'manual')
+    // m.so.com and www.so.com have separate limiters, so both hosts are tried once before
+    // the engine as a whole is rested.
+    assert.equal(stub.calls.length, 2, 'mobile then desktop, each without following the redirect')
+    assert.match(stub.calls[0].url, /^https:\/\/m\.so\.com\//)
+    assert.match(stub.calls[1].url, /^https:\/\/www\.so\.com\//)
+    assert.ok(stub.calls.every(c => c.init.redirect === 'manual'), 'redirects are never followed')
     const until = engineBlockedUntil.get('so') ?? 0
     assert.ok(until > Date.now(), '360 is put on cooldown')
     assert.ok(until - Date.now() <= SO_PROBE_COOLDOWN_MS + 1000, 'with the probe cooldown, not a 10-minute ban')
     assert.equal(soHealth.blocks, 1)
+    assert.ok((soEndpoints.mobile.blockedUntil ?? 0) > Date.now(), 'mobile host rested')
+    assert.ok((soEndpoints.desktop.blockedUntil ?? 0) > Date.now(), 'desktop host rested')
   } finally {
     await settle()
     stub.restore()
@@ -247,7 +254,7 @@ test('the rate-limit page body is still recognised (HTTP 200 shape)', async () =
       attemptSearchHttp('so', uniqueCn('blockbody'), 8, Date.now() + 8000),
       (error) => error.code === 'WEB_SEARCH_BLOCKED',
     )
-    assert.equal(stub.calls.length, 1, 'a block page is not retried in place')
+    assert.equal(stub.calls.length, 2, 'each host is tried once before 360 is rested')
   } finally {
     await settle()
     stub.restore()
@@ -267,22 +274,22 @@ test('a throttled 360 falls back to Bing for a mixed how-to query and is not pro
     <li class="b_algo"><h2><a href="https://cloud.tencent.com/developer/article/2">如何用 Python 构建决策树</a></h2><p class="b_lineclamp2">使用 sklearn DecisionTreeClassifier。</p></li>
   </ol>`
   const stub = stubFetch((url) => {
-    if (url.startsWith('https://m.so.com/')) return captchaRedirect()
+    if (url.startsWith('https://m.so.com/') || url.startsWith('https://www.so.com/')) return captchaRedirect()
     if (url.includes('bing.com')) return bingHtml
     throw new Error(`unexpected fetch ${url}`)
   })
-  const soCalls = () => stub.calls.filter(c => c.url.startsWith('https://m.so.com/')).length
+  const soCalls = () => stub.calls.filter(c => c.url.startsWith('https://m.so.com/') || c.url.startsWith('https://www.so.com/')).length
   try {
     reset()
     const first = await harness.providers.search.search({ query, maxResults: 4 })
     assert.ok(first.sources.length >= 1, 'Bing answered the mixed query')
     const bingUrls = new Set(parseBingHtml(bingHtml).map(s => s.url))
     assert.ok(first.sources.every(s => bingUrls.has(s.url)), 'only Bing rows are returned')
-    assert.equal(soCalls(), 1, 'the limiter hop is paid once')
+    assert.equal(soCalls(), 2, 'each 360 host is probed once before Bing takes over')
 
     const second = await harness.providers.search.search({ query: `${query} 原理`, maxResults: 4 })
     assert.ok(second.sources.length >= 1)
-    assert.equal(soCalls(), 1, 'a resting 360 is skipped instead of probed again')
+    assert.equal(soCalls(), 2, 'a resting 360 is skipped instead of probed again')
   } finally {
     stub.restore()
     reset()

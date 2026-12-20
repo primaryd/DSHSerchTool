@@ -1,3 +1,4 @@
+import './setup-cache.mjs'
 /**
  * Unit tests for the R7 evaluation caliber and the R7 fixture.
  *

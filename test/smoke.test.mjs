@@ -4,14 +4,13 @@ import assert from 'node:assert/strict'
 import { createHarness, stubFetch } from './helpers.mjs'
 import { validateFetchUrl, isChineseQuery, isPureChineseQuery, queryTokens } from '../index.js'
 
-test('apply registers the search/fetch providers and the optional tool', async () => {
+test('apply registers the search/fetch providers and no standalone tool', async () => {
   const harness = createHarness()
   try {
     assert.ok(harness.providers.search, 'search provider registered')
     assert.equal(harness.providers.search.id, 'lightpanda-search')
     assert.equal(harness.providers.fetch.id, 'lightpanda-article')
-    assert.equal(harness.tools.length, 1)
-    assert.equal(harness.tools[0].name, 'lightpanda_search')
+    assert.equal(harness.tools.length, 0, 'search is replaced through the web seam, not exposed as a separate tool')
     assert.equal(harness.providers.search.available(), true)
   } finally {
     await harness.dispose()

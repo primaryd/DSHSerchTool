@@ -1,8 +1,12 @@
+import './setup-cache.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stubFetch, createHarness } from './helpers.mjs'
-import { parseSoHtml, parseBingHtml, isSoBlockedHtml, clearPageCache, engineBlockedUntil } from '../index.js'
+import {
+  parseSoHtml, parseBingHtml, isSoBlockedHtml, clearPageCache, engineBlockedUntil,
+  soEndpoints, soEndpointOrder, resetSoHealth,
+} from '../index.js'
 
 /** Mobile 360 snapshots captured on 2026-12-19 from m.so.com with a mobile UA. */
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
@@ -107,6 +111,49 @@ test('rate-limited 360 falls back to Bing and is skipped while cooling down', as
     stub.restore()
     engineBlockedUntil.clear()
     clearPageCache()
+    await harness.dispose()
+  }
+})
+
+test('mobile rate-limit fails over to the desktop endpoint and keeps 360 rows (two pages)', async () => {
+  const harness = createHarness({ timeoutMs: 8000 })
+  const query = '历年CS Major冠军'
+  const stub = stubFetch((url) => {
+    if (url.startsWith('https://m.so.com/s?q=')) return fixture('mso-blocked.html')
+    if (url.startsWith('https://www.so.com/s?q=')) {
+      return url.includes('&pn=2') ? fixture('so-www-cs-major-p2.html') : fixture('so-www-cs-major.html')
+    }
+    if (url.includes('bing.com')) return fixture('bing-cn.html')
+    throw new Error(`unexpected fetch ${url}`)
+  })
+  const soCalls = (host) => stub.calls.filter(c => c.url.startsWith(host)).length
+  try {
+    clearPageCache()
+    engineBlockedUntil.clear()
+    resetSoHealth()
+    const result = await harness.providers.search.search({ query, maxResults: 8 })
+    const urls = result.sources.map(s => s.url)
+    assert.equal(result.sources.length, 8, '3 desktop rows from page 1 + 5 from page 2')
+    assert.equal(new Set(urls).size, 8)
+    assert.ok(urls.includes('https://www.toutiao.com/article/7657078333640802850/'), 'page-1 desktop row survived')
+    assert.ok(urls.includes('https://zhidao.baidu.com/question/1310972615038125659.html'), 'page-2 desktop row survived')
+    assert.ok(result.sources.every(s => s.snippet), 'desktop rows carry snippets')
+    assert.equal(soCalls('https://m.so.com/'), 1, 'mobile host tried once, then rested')
+    assert.equal(soCalls('https://www.so.com/'), 2, 'desktop host served page 1 and page 2')
+    assert.equal(stub.calls.filter(c => c.url.includes('bing.com')).length, 0, 'Bing is not needed when www answers')
+    const mobileCall = stub.calls.find(c => c.url.startsWith('https://m.so.com/'))
+    const desktopCalls = stub.calls.filter(c => c.url.startsWith('https://www.so.com/'))
+    assert.match(mobileCall.init.headers['User-Agent'], /Mobile/)
+    assert.ok(desktopCalls.every(c => !/Mobile/.test(c.init.headers['User-Agent'])), 'desktop endpoint uses the desktop UA')
+    assert.ok((soEndpoints.mobile.blockedUntil ?? 0) > Date.now(), 'only the blocked host is rested')
+    assert.equal(soEndpoints.desktop.blockedUntil, 0, 'the healthy host is not rested')
+    assert.equal(engineBlockedUntil.get('so') ?? 0, 0, 'a half-blocked engine is not put on the engine-wide cooldown')
+    assert.equal(soEndpointOrder()[0].name, 'desktop', 'the host that answered is preferred next time')
+  } finally {
+    stub.restore()
+    engineBlockedUntil.clear()
+    clearPageCache()
+    resetSoHealth()
     await harness.dispose()
   }
 })

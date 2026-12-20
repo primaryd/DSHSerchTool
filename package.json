@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-web-search-lightpanda",
-  "version": "1.0.0",
+  "version": "3.2.0",
   "private": true,
   "type": "module",
-  "description": "Standalone Lightpanda web search provider and optional search tool for DSH, additive and safe to disable.",
+  "description": "Lightpanda/360 web search and article fetch providers for DSH: replaces the built-in web_search / web_fetch providers through the official web seam.",
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",

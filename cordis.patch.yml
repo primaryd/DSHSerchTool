@@ -12,3 +12,12 @@
         # 连续失败 3 次 → 降级到 Chromium，10 分钟后重试 Lightpanda
         lightpandaFailThreshold: 3
         lightpandaCooldownMs: 600000
+
+# 接管 DSH 内置的 web_search / web_fetch：不再注册独立工具，而是作为内置 web 服务的
+# searchProvider / fetchProvider 运行。与 dsh-web-search-playwright 二选一安装，避免两个
+# 插件同时 patch `web` 造成冲突。
+- id: web
+  name: '@deepseek-ai/dsh-web'
+  config:
+    searchProvider: lightpanda-search
+    fetchProvider: lightpanda-article

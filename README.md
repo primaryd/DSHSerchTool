@@ -2,34 +2,34 @@
 
 [![CI](https://github.com/primaryd/DSHSerchTool/actions/workflows/ci.yml/badge.svg)](https://github.com/primaryd/DSHSerchTool/actions/workflows/ci.yml)
 
-> 给 **DSH（DeepSeek Harness）** 用的本地联网搜索插件：不用申请搜索引擎 API Key，直接在本机搜网页、抓网页正文。搜索和抓正文优先走纯 HTTP（快、不启浏览器），需要时才启用轻量的 [Lightpanda](https://github.com/lightpanda-io/browser) 浏览器，失败时用 Playwright Chromium 保底。
+> 给 **DSH（DeepSeek Harness）** 用的本地联网搜索插件：不用申请搜索引擎 API Key，直接在本机搜网页、抓网页正文。搜索和抓正文优先走纯 HTTP（快、不启浏览器）；**没有 Playwright 也能正常搜索和抓静态页**，需要浏览器渲染时才使用可选的 [Lightpanda](https://github.com/lightpanda-io/browser) / Playwright Chromium 兜底。
 
 ## 这是什么
 
-- **能搜索**：中文查询先试 360（手机版），被限流或失败就自动换 Bing；英文查询直接走 Bing。拿到结果后整理成「标题 + 链接 + 摘要」，并自动去重、排序、过滤明显跑题的内容。
+- **能搜索**：中文查询先试 360 手机版（`m.so.com`）；手机版被限流时自动换 360 桌面版（`www.so.com`），两个入口都不可用再换 Bing；英文查询直接走 Bing。拿到结果后整理成「标题 + 链接 + 摘要」，并自动去重、排序、过滤明显跑题的内容。
 - **能抓正文**：给一个网址，它会提取网页正文。优先用纯 HTTP（快、不用启动浏览器）；页面需要浏览器渲染时再启用浏览器。
-- **怎么接入 DSH**：启用后只注册两个可选提供方——`lightpanda-search`（搜索）和 `lightpanda-article`（抓正文），外加一个独立工具 `lightpanda_search`。
-- **随时可关**：不改 DSH 官方的 `web` 配置，不强制替换官方 `web_search` / `web_fetch`。关掉插件后，这些提供方和工具立即注销，DSH 官方搜索保持原样。
+- **怎么接入 DSH**：作为 DSH 内置 `web` 服务的 `searchProvider` / `fetchProvider` 运行（provider id：`lightpanda-search`、`lightpanda-article`），**接管官方 `web_search` / `web_fetch`**，不再注册独立工具。`inject` 只声明 `['web']`，不依赖 `tools` 服务；缺少 `tools` 的宿主也能正常启动。
+- **随时可关**：卸载或禁用本插件后，`web` 配置回落到 DSH 默认提供方。与 `dsh-web-search-playwright` **二选一安装**（两个插件都会 patch `web` 配置，同时启用会互相覆盖）。
 
-> **当前真实情况先说清楚**：360 搜索最近一直被限流（会跳到验证码页），插件会自动回退到 Bing，所以最近的实测基本都是 Bing 在干活；Bing 自己在这段时间也会对部分查询给出跑偏的答案（原因和例子见「已知限制」）。插件不会伪造结果，遇到引擎异常会在回复里提示。
+> **当前真实情况先说清楚**：360 的两个入口是分别限流的——实测 2026-12-20 期间 `m.so.com` 被跳到验证码页，而 `www.so.com` 仍能正常返回结果；3.2.0 起手机版失败会自动改用桌面版并保留分页（`pn=2`），两个入口都失败才回退 Bing。Bing 自身在部分时间窗口也会对某些查询给出跑偏答案（原因和例子见「已知限制」）。插件不会伪造结果，遇到引擎异常会在回复里提示；没有 Playwright 时只用 HTTP，不会因为缺浏览器而拒绝搜索。
 
 ## 快速上手
 
-1. 打开 DSH 的「设置 → 网页搜索与获取设置」，把搜索提供方选成 **Lightpanda local search (Bing / 360)**（内部 id：`lightpanda-search`）。
-2. 需要抓取正文时，抓取提供方选 **Lightpanda article text**（内部 id：`lightpanda-article`）。
-3. 也可以直接让 AI 调用工具 `lightpanda_search`（和普通搜索一样用）。
+1. 把插件装进当前 profile：`dsh plugin --profile web add link:/root/DSH/plugins/dsh-web-search-lightpanda`（或手工把 `@local/dsh-web-search-lightpanda` 写进 profile 的 `dependencies` 与 `dsh.profile.bundles`）。**先移除/禁用 `@local/dsh-web-search-playwright`**，否则两个插件会同时 patch `web`。
+2. 插件自带的 `cordis.patch.yml` 已经把 `web.searchProvider` 指向 `lightpanda-search`、`web.fetchProvider` 指向 `lightpanda-article`，重启 DSH（或触发插件热更新）后 AI 的 `web_search` / `web_fetch` 就直接走本插件，无需额外设置。
+3. 如果想手动切换：打开 DSH 的「设置 → 网页搜索与获取设置」，搜索提供方选 **Lightpanda local search (Bing / 360)**（`lightpanda-search`），抓取提供方选 **Lightpanda article text**（`lightpanda-article`）；也可以在 profile 的 `cordis.patch.yml` 里覆盖 `web` 配置。
 
 ## 先认识几个词（术语表）
 
 | 词 / 缩写 | 通俗解释 |
 | --- | --- |
 | **DSH / DeepSeek Harness** | 运行这个插件的宿主应用（也就是你现在用的这个 AI 工具）。 |
-| **插件 / 提供方 / 工具** | 插件 = 装进 DSH 的能力包；提供方 = 把「搜索」或「抓正文」能力接进 DSH 的入口；工具 = AI 可以直接调用的函数（`lightpanda_search`）。 |
+| **插件 / 提供方 / 工具** | 插件 = 装进 DSH 的能力包；提供方 = 把「搜索」或「抓正文」能力接进 DSH 的入口；工具 = AI 可以直接调用的函数（例如 DSH 内置的 `web_search` / `web_fetch`，它们背后调用提供方；本插件不再注册独立工具）。 |
 | **引擎（engine）** | 这里指 Bing 和 360 这两个搜索引擎。 |
 | **Lightpanda** | 一个很轻量的「无头浏览器」——没有窗口界面、在后台运行，用来打开网页。插件默认用它。 |
 | **Playwright / Chromium** | 另一套自动化浏览器组合；Chromium 是 Chrome 的开源内核。Lightpanda 不可用时用它保底。 |
 | **CDP** | Chrome DevTools Protocol，浏览器对外提供的控制接口；插件通过它指挥 Lightpanda 打开页面。 |
-| **360 手机版 / 桌面版** | 360 搜索的两个入口：手机版是 `m.so.com`，桌面版是 `www.so.com`。桌面版在受限网络里更容易被跳到验证码，所以插件用手机版。 |
+| **360 手机版 / 桌面版** | 360 搜索的两个入口：手机版是 `m.so.com`（手机 UA，返回 `data-pcurl` 卡片），桌面版是 `www.so.com`（桌面 UA，返回 `li.res-list`）。两个入口的限流是分开的：插件默认先试手机版，被限流时改试桌面版，两个都不可用才回退 Bing。 |
 | **限流 / 验证码（captcha）** | 搜索引擎觉得你请求太频繁，就把你重定向到验证码页面（例如 360 的 `302` 跳到 `qcaptcha.so.com`）。插件识别到后会停下来冷却，或改用 Bing。 |
 | **302** | HTTP 重定向状态码，意思是「你去另一个地址」。360 限流时就会 302 跳到验证码页。 |
 | **回退 / 降级（fallback）** | 首选方案不行时自动改用备用方案，例如 360 → Bing、Lightpanda → Chromium。 |
@@ -47,7 +47,7 @@
 | **RRF / BM25** | 两种常用的排序算法：RRF 把多路结果的名次综合成一个分数；BM25 按关键词在标题/摘要里出现的频率和稀有程度打分。 |
 | **fixture / 契约测试 / todo / CI** | fixture = 固定的测试数据（如一批查询和标准答案）；契约测试 = 检查接口行为是否符合约定的测试；todo = 已知但还没修的问题，测试里先记一笔（不算失败）；CI = 每次改代码自动跑的测试（GitHub Actions）。 |
 | **HMR** | 热更新：改插件配置后立即重新加载，不用重启 DSH。 |
-| **R2 / R3 / R4 / R5 / R6** | 第 2~6 轮迭代（Round）。每轮的详细记录在 `docs/` 里。 |
+| **R2 ~ R8** | 第 2~8 轮迭代（Round）。每轮的详细记录在 `docs/` 里。 |
 
 ## 环境与依赖
 
@@ -55,12 +55,12 @@
 - 搜索和抓正文**默认走纯 HTTP**，只用 Node 自带的 `fetch`，不需要浏览器。
 - 缓存：Node 22.5+ 使用内置的 `node:sqlite` 把缓存写到磁盘；更早的 Node 会自动改用内存缓存，功能不受影响。
 - 可选：[Lightpanda](https://github.com/lightpanda-io/browser) 可执行文件（默认 `/usr/local/bin/lightpanda`，可用 `LIGHTPANDA_BIN`、配置项 `lightpandaBin` 或 `lightpandaCdpUrl` 修改）。只有页面需要浏览器渲染或过验证码时才会用到，没有它也不影响插件注册和大部分搜索。
-- 可选：Playwright + Chromium，作为 Lightpanda 失败/受限时的保底引擎（通过 `PLAYWRIGHT_MODULE` 或标准 `node_modules` 查找）。
+- 可选：Playwright + Chromium，作为 Lightpanda 失败/受限时的浏览器保底（通过 `PLAYWRIGHT_MODULE` 或标准 `node_modules` 查找）。**不装 Playwright 也能正常注册、搜索和抓静态页**：缺少它时插件会跳过浏览器路径，并在返回内容/错误码里说明原因（不会再报 `cannot load playwright`）；`PLAYWRIGHT_MODULE` 设为不存在的路径可显式模拟无 Playwright 环境。
 - 缓存文件默认在 `~/.cache/dsh-web-search-lightpanda/pages.db`，可用环境变量 `WEB_SEARCH_CACHE_DB` 换位置。
 
 ## 配置项
 
-在插件的 `cordis.patch.yml` 里可以调整下面这些配置；填错会自动夹回安全范围，每次加载或热更新都会重新校验，旧的连接地址和冷却状态不会残留。
+插件的 `cordis.patch.yml` 负责两件事：插入插件本体，并把内置 `web` 配置改为 `searchProvider: lightpanda-search` / `fetchProvider: lightpanda-article`（因此与 `dsh-web-search-playwright` 二选一）。下面的插件配置可以按需调整；填错会自动夹回安全范围，每次加载或热更新都会重新校验，旧的连接地址和冷却状态不会残留。
 
 | 配置 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -84,13 +84,14 @@
 
 ### 搜索
 
-- **先试 360，再换 Bing**：中文查询先走 360 手机版；360 被限流或失败时自动改用 Bing。英文查询直接走 Bing。
-- **360 限速保护**：请求间隔约 1.2 秒；90 秒内最多发 3 次；连续失败后从 60 秒开始逐步拉长冷却时间；360 健康时最多翻 2 页。
+- **先试 360 手机版，再换桌面版，最后换 Bing**：中文查询默认走 360 手机版（`m.so.com`）；手机版被限流（302 到验证码页或返回限流页）时，只冷却手机版入口并立刻改用 360 桌面版（`www.so.com`）重试同一页；两个入口都不可用才回退 Bing。英文查询直接走 Bing。
+- **360 限速保护**：手机版与桌面版各自独立冷却（默认约 1.2 秒请求间隔、90 秒内最多 3 次、连续被限流从 60 秒起步指数退避）；单 host 被限流不会把整个 360 引擎打入冷却；360 健康时最多翻 2 页（`pn=2`），分页也受 90 秒健康预算约束。
+- **没有 Playwright 也能工作**：HTTP 搜索与静态页抓取不依赖任何浏览器；需要浏览器腿而宿主机没有 Playwright 时，插件会跳过浏览器并用 HTTP 侧的原因返回结果/错误，不再报 `cannot load playwright`。
 - **结果整理**：标准化 → 去重 → 排序（RRF/BM25/质量因素）→ 过滤跑题 → 按需处理年份和 `site:`。
 - **英文退化重试**：引擎把英文查询「塌缩」成第一个通用词时（比如把 `python asyncio timeout` 当成 `python`），插件会去掉首词重试一次；只有重试结果更贴合原查询时才采用，并在 `content` 里说明改写过、结果是否仍存疑。
 - **`site:` 约束**：如果引擎自己忽略了 `site:`，插件没法真的限定站点；这时会返回完整结果，并在 `content` 里明确提醒「约束没有被满足」，而不是只留 1 条敷衍。
 - **年份查询**：`2026 最新 AI 模型` 这类查询会剥离裸年份，并丢掉「只命中 2026 这个数字、不命中主题」的行（保留至少 2 条时才生效），避免把日历/放假页当成答案。
-- **不伪造结果**：遇到引擎整体异常（360 被限流、英文答案明显退化等）会在 `content` 里提示；空查询会报错 `WEB_INVALID_QUERY`。
+- **不伪造结果**：遇到引擎整体异常（360 被限流、英文答案明显退化等）会在 `content` 里提示；空查询会报错 `WEB_INVALID_QUERY`；没有浏览器可用时不会把浏览器错误伪装成搜索结果。
 
 ### 抓正文
 
@@ -126,6 +127,7 @@
 | **R5** | 英文去首词重试、`site:` 约束松弛、中文单字连接词不再当主题 | 47 条集：前 5 条相关率 92.34% → **94.04%**；标准站点命中率 70.21%（持平）；独立站点数 4.94 → 5.36 | [docs/r5-quality.md](docs/r5-quality.md) |
 | **R6** | 全新 31 条测试集（8 类句式/领域）+ 现场实测（不改代码） | 前 5 条相关率 **58.71%**、标准站点命中率 **51.61%**；主因是 360 限流 + Bing 当前窗口退化；附改进建议 | [docs/r6-quality-report.md](docs/r6-quality-report.md) |
 | **R7** | 评测口径修正（on-topic 需具体主题词、gold 拆域名/内容、canary、低置信/噪声/延迟）；R7 24 条定向探针集；问句改写、诚实低置信提示、3 条 off-topic 样本、无操作重建保护、英文词条低置信保留 | R7 定向集 on-topic@5 0% → **20.83%**（恢复 5/24）；R6 49.03% → **65.6%**；R4（新口径）89.36% → **91.49%**；噪声 8→4（R4）/6→2（R6）/8→2（R7） | [docs/r7-quality.md](docs/r7-quality.md)、[docs/r7-eval.md](docs/r7-eval.md) |
+| **R8** | 360 双端点容错（手机版限流自动切桌面版，保留 `pn=2` 分页）；改为 provider 模式替换内置 `web_search`/`web_fetch`（不再独立 Tool，修复 `tools` inject 启动错误）；Playwright 可选化（无 Playwright 也能纯 HTTP 搜索/抓静态页）；契约与无 Playwright 回归测试 | 同窗口对比旧插件：「历年CS Major冠军」**3 条 → 8 条**；全量测试 **389 条 / 369 通过 / 0 失败 / 20 todo**；`PLAYWRIGHT_MODULE=/nonexistent` 下同样 369 通过；profile 已切到本插件 | [docs/r8-quality.md](docs/r8-quality.md) |
 
 > R4/R5 的 47 条集和 R6 的 31 条集**不是同一套题**，而且 Bing 在不同时间窗口的表现差别很大，所以 92%/94% 和 58.7% 不能直接当成「代码变差了」来比较。
 > R7 起口径更严（on-topic 必须命中具体主题词，gold 域名本身不算 on-topic），R4/R6 的旧数字不能与新口径直接比：
@@ -133,7 +135,9 @@
 
 ## 已知限制
 
-- **360 被限流**：受限网络下 `www.so.com` 会返回 302 跳到 `qcaptcha.so.com`，插件判定被拦截后回退 Bing，不会伪造结果。R4 起用健康窗口调度（90 秒内最多 3 次、60 秒起步退避）减少无效探测；截至 R5/R6 验证时 360 仍被限流，所以健康时的分页收益（`pn=2`）还没有真实 A/B 数据。
+- **360 被限流**：受限网络下 `m.so.com` / `www.so.com` 都可能返回 302 跳到 `qcaptcha.so.com` 或限流页；两个入口的限流是分开的（2026-12-20 实测手机版被限流时桌面版仍可用）。R8 起手机版失败只冷却该入口并立即改用桌面版，桌面版也失败才回退 Bing；分页收益已在 2026-12-20 实测（同一查询 3 + 5 = 8 条，见 [docs/r8-quality.md](docs/r8-quality.md)）。若两个入口同时被限流，中文查询仍由 Bing 窗口决定质量。
+- **没有 Playwright / Lightpanda**：只走 HTTP 时不受影响；必须 JS 渲染的页面无法抓取，`runFetch` 会返回 HTTP 侧原因（薄页为 `WEB_FETCH_FAILED: only N chars over HTTP`），不会尝试启动浏览器。
+- **与 `dsh-web-search-playwright` 二选一**：两者都会在 `cordis.patch.yml` 里 patch 内置 `web` 配置（`searchProvider` / `fetchProvider`），同时启用会互相覆盖；切换时需在 profile 的 `dependencies` 与 `dsh.profile.bundles` 里替换。
 - **混合/问句查询**：R7 起对「引擎把问句当主题」的退化答案做一次定向改写（如 `如何用 Python 实现决策树` → `Python 决策树`、`为什么高铁没有安全带` → `高铁为什么没有安全带`），仅当答案退化时触发、且被原查询主题词验收；R4 的 `mixed-howto-python-dt` 因此 0%→100%。但 360 限流时时间敏感（2026 世界杯/新闻/经济）和多锚点（`Redis 和 Memcached 区别`）仍会失败或只命中一个锚点；比较类暂无模板。
 - **英文查询**：R3 做退化检测与警告；R5 增加「去掉首个通用词重试一次」；R7 增加英文问句模板（`how does X work` → `X` 等），并把英文词条（word-lookup）低置信判定保留在通用路径里。2 个内容词的英文查询（如 `quantum entanglement`）仍可能不触发退化判定；强退化窗口下改写也救不回，仍会标低置信。
 - **引擎本身会波动**：R6 直连 Bing 验证过，有些坏结果是 Bing 返回的（首词坍缩、通用词、甚至无关内容），不全是插件解析的问题；建议对比前后效果时在同一条查询上连续 A/B 几次。
@@ -143,11 +147,14 @@
 
 ## 测试与基准
 
-测试套件完全离线：`fetch`、DNS 和浏览器都通过「接缝」打桩，不需要外网、Lightpanda 或 Playwright。当前 Node 24 下：**387 条测试 / 367 通过 / 0 失败 / 20 todo**（todo 是已知未修问题的标记，不算失败）。
+测试套件完全离线：`fetch`、DNS 和浏览器都通过「接缝」打桩，不需要外网、Lightpanda 或 Playwright。当前 Node 24 下：**389 条测试 / 369 通过 / 0 失败 / 20 todo**（todo 是已知未修问题的标记，不算失败）；把 Playwright 显式指向不存在路径跑全量也是 **369 通过 / 0 失败**。
 
 ```sh
 # 离线全量测试（当前约 19 秒）
 npm test
+
+# 模拟宿主机没有 Playwright（全量测试仍应 0 失败）
+PLAYWRIGHT_MODULE=/nonexistent/playwright-module npm test
 
 # 一键复现 CI（逐步显示 pass/fail 和耗时）
 npm run test:ci
@@ -192,3 +199,4 @@ node scripts/r7-eval.mjs --fixture test/fixtures/quality-queries-r7.mjs --out /t
 | [docs/r7-eval.md](docs/r7-eval.md) | R7 新口径、24 条定向探针集、基线/同窗口 A/B 与归因 |
 | [docs/r7-eval-baseline-r4.json](docs/r7-eval-baseline-r4.json) / [r6](docs/r7-eval-baseline-r6.json) / [r7](docs/r7-eval-baseline-r7.json) | 新口径基线逐条数据 |
 | [docs/r7-eval-post-r4.json](docs/r7-eval-post-r4.json) / [r6](docs/r7-eval-post-r6.json) / [r7](docs/r7-eval-post-r7.json) | R7 实现后同窗口 A/B 逐条数据 |
+| [docs/r8-quality.md](docs/r8-quality.md) | R8 360 双端点容错、Playwright 可选化、provider 模式替换内置 `web_search` 与实测对比 |

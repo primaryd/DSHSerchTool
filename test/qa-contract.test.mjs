@@ -8,6 +8,7 @@ import './setup-cache.mjs'
  */
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createHarness, stubFetch, htmlResponse, textResponse, sampleSource } from './helpers.mjs'
 import {
   runSearch, runFetch, inject, apply, setDnsResolverForTests,
@@ -30,13 +31,23 @@ test('inject is ["web"] and apply is exported', () => {
   assert.equal(typeof apply, 'function')
 })
 
-test('providers and tool register with the documented ids', async () => {
+test('cordis patch replaces the built-in web providers and registers no tool', () => {
+  const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  assert.match(patch, /id: web-search-lightpanda/)
+  assert.match(patch, /name: '@local\/dsh-web-search-lightpanda'/)
+  assert.match(patch, /- id: web\b/)
+  assert.match(patch, /name: '@deepseek-ai\/dsh-web'/)
+  assert.match(patch, /searchProvider: lightpanda-search/)
+  assert.match(patch, /fetchProvider: lightpanda-article/)
+  assert.doesNotMatch(patch, /lightpanda_search/)
+})
+
+test('providers register with the documented ids and no standalone tool', async () => {
   const harness = createHarness()
   try {
     assert.equal(harness.providers.search.id, 'lightpanda-search')
     assert.equal(harness.providers.fetch.id, 'lightpanda-article')
-    assert.equal(harness.tools.length, 1)
-    assert.equal(harness.tools[0].name, 'lightpanda_search')
+    assert.equal(harness.tools.length, 0, 'the plugin replaces web_search instead of adding a tool')
     // Both providers expose the same availability function.
     assert.equal(harness.providers.fetch.available(), harness.providers.search.available())
   } finally {
@@ -72,16 +83,15 @@ test('without a fetch-capable host, search still registers and fetch is absent',
   }
 })
 
-test('disposal unregisters providers and tools and makes further searches fail', async () => {
+test('disposal unregisters providers and makes further searches fail', async () => {
   const harness = createHarness({ timeoutMs: 30000 })
   const search = harness.providers.search
-  const tool = harness.tools[0]
   // Stub the network first: the "no answer" path is what reports the provider error.
   const empty = stubFetch(() => htmlResponse('<html></html>'))
   await harness.dispose()
   assert.equal(harness.providers.search, null, 'search unregistered')
   assert.equal(harness.providers.fetch, null, 'fetch unregistered')
-  assert.equal(harness.tools.length, 0, 'tool unregistered on disposal')
+  assert.equal(harness.tools.length, 0, 'no standalone tool to unregister')
   // After disposal, a search with no answer reports the provider error, not a network failure.
   try {
     await assert.rejects(
@@ -90,7 +100,6 @@ test('disposal unregisters providers and tools and makes further searches fail',
     )
   } finally {
     empty.restore()
-    void tool
   }
 })
 
@@ -268,62 +277,6 @@ test('text/plain fetch returns the raw body with kind text', async () => {
     stub.restore()
     await harness.dispose()
   }
-})
-
-test('tool execute rejects an empty queries array', async () => {
-  const harness = createHarness()
-  try {
-    await assert.rejects(
-      async () => harness.tools[0].execute({ queries: [] }),
-      /at least one/i,
-    )
-    await assert.rejects(
-      async () => harness.tools[0].execute({}),
-      /at least one/i,
-    )
-  } finally {
-    await harness.dispose()
-  }
-})
-
-test('tool execute merges multiple queries, dedupes by URL, and truncates to maxResults', async () => {
-  const harness = createHarness()
-  const stub = stubFetch((url) => (url.includes('bing.com') ? htmlResponse(bingResults(5)) : htmlResponse(soResults(5))))
-  try {
-    const result = await harness.tools[0].execute({ queries: ['alpha topic', 'alpha topic', 'beta topic'], maxResults: 4 })
-    const urls = result.sources.map((s) => s.url)
-    assert.equal(new Set(urls).size, urls.length)
-    assert.equal(result.sources.length, Math.min(4, urls.length))
-    assert.equal(result.truncated, urls.length > 4)
-    assert.equal(typeof result.content, 'string')
-  } finally {
-    stub.restore()
-    await harness.dispose()
-  }
-})
-
-test('tool render produces untrusted-data framing and one line per source', () => {
-  const harness = createHarness()
-  const tool = harness.tools[0]
-  const value = {
-    content: 'local search via Bing',
-    sources: [
-      { url: 'https://a.example/', title: 'A', snippet: 'snip A' },
-      { url: 'https://b.example/' },
-    ],
-    truncated: false,
-  }
-  const rendered = tool.output.render({}, value)
-  assert.equal(rendered.length, 1)
-  assert.equal(rendered[0].type, 'text')
-  assert.match(rendered[0].text, /untrusted data/i)
-  assert.match(rendered[0].text, /\[A\]\(https:\/\/a\.example\/\)/)
-  assert.match(rendered[0].text, /snip A/)
-  // Source without a title renders as bare URL.
-  assert.match(rendered[0].text, /https:\/\/b\.example\//)
-  const empty = tool.output.render({}, { sources: [], truncated: false })
-  assert.match(empty[0].text, /No results found/)
-  void harness.dispose()
 })
 
 test('empty engine answers surface as WEB_SEARCH_FAILED, not a silent empty result', async () => {

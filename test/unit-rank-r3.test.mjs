@@ -1,3 +1,4 @@
+import './setup-cache.mjs'
 /**
  * r3 rank-tuning tests.
  *

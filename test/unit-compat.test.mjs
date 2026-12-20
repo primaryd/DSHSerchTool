@@ -179,7 +179,7 @@ test('provider registration works with and without fetch capability and tools', 
   try {
     assert.ok(withAll.providers.search)
     assert.ok(withAll.providers.fetch)
-    assert.equal(withAll.tools.length, 1)
+    assert.equal(withAll.tools.length, 0, 'no standalone tool: the provider replaces web_search')
   } finally {
     void withAll.dispose()
   }
@@ -267,7 +267,7 @@ test('search maxResults clamps and search results are deduped/normalized', async
   }
 })
 
-test('search/fetch/tool validate input with structured error codes', async () => {
+test('search/fetch validate input with structured error codes', async () => {
   const harness = createHarness()
   try {
     await assert.rejects(
@@ -286,10 +286,6 @@ test('search/fetch/tool validate input with structured error codes', async () =>
       () => harness.providers.fetch.fetch({}),
       (e) => e.code === 'WEB_INVALID_URL',
     )
-    await assert.rejects(
-      () => harness.tools[0].execute({ queries: [] }),
-      (e) => e.code === 'WEB_INVALID_QUERY',
-    )
   } finally {
     await harness.dispose()
   }
@@ -306,10 +302,6 @@ test('aborted signal maps to WEB_SEARCH_CANCELLED before any work', async () => 
     )
     await assert.rejects(
       () => harness.providers.fetch.fetch({ url: 'https://example.org/' }, controller.signal),
-      (e) => e.code === 'WEB_SEARCH_CANCELLED',
-    )
-    await assert.rejects(
-      () => harness.tools[0].execute({ queries: ['example'] }, { signal: controller.signal }),
       (e) => e.code === 'WEB_SEARCH_CANCELLED',
     )
   } finally {
