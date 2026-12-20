@@ -132,3 +132,16 @@ node scripts/ci-local.mjs --offline-check
 # 实时 A/B（同窗口，需网络）：改写前走 attemptSearchHttp('bing', 原句)，改写后走改写句
 node /tmp/r9-probe.mjs
 ```
+
+## 8. 上线后的 live 验证（2026-12-20 14:27–14:29 UTC，DSH 当前进程）
+
+`aea8619` 已 push，安装副本 `/root/DSH/plugins/dsh-web-search-lightpanda` 已 fast-forward 到 `aea8619`（`package.json` 3.3.0）。通过本机 DSH 的 plugin manager 把 `@local/dsh-web-search-lightpanda` bundle 关掉再打开（`set_bundle enabled=false` → `true`，两次都返回 `"application":"applied"`），触发 HMR 重新加载插件后：
+
+1. **别名改写已在当前 DSH 进程生效**：实时 `web_search["Counter-Strike Major 2026"]` 返回 content 首行
+   `本地搜索（HTTP）通过 Bing 搜索「Counter-Strike Major 2026」（已按别名改写为「CSGO Major 2026」）。`
+   结果为 `csgo.com.cn` 两条（对比 R8 的同一查询：Bing 先返回「Counter-Strike」词典/百科页，再由 R7 的降级改写去试 `Major 2026`）。
+2. **别名库已落盘**：`~/.local/share/dsh-web-search-lightpanda/aliases.db` 被创建，含 10 条 seed 行（全部 `active`）；`Counter-Strike → CSGO` 记 `hits=1, successes=1`，与上面那次健康回答一致。
+3. **模型确实能看到并调用 `search_alias`**：另起一个子代理（sensenova-6.9-flash，独立会话）确认工具存在，并调用 `{"action":"list"}` 返回：
+   `共 10 条别名（seed 10 / model 0；active 10 / pending 0 / disabled 0）` 及 10 行明细。
+
+所以 R9 的两个目标——「专名自动改写」和「模型通过工具补别名」——都在当前 DSH 进程里验证通过；新会话/新子代理直接可用 `search_alias`，不需要重启进程。若之后进程重启或换机，只需重新加载/启动 DSH 即可。
