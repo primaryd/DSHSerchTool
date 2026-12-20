@@ -1,0 +1,3364 @@
+{
+  "tool": "quality-eval-r7",
+  "schemaVersion": 3,
+  "runIndex": 0,
+  "timestamp": "2026-12-20T09:19:14.194Z",
+  "finishedAt": "2026-12-20T09:21:47.859Z",
+  "durationSec": 154,
+  "module": "/root/DSH/DSHSerchTool/index.js",
+  "gitCommit": "70832e165e68f987c9dc9783c67473a6b1f0e9b0",
+  "node": "v24.22.3",
+  "options": {
+    "delayMs": 4500,
+    "limit": null,
+    "categories": [],
+    "maxResults": 8,
+    "fixture": "/root/DSH/worktrees/r7-eval/test/fixtures/quality-queries-r6.mjs",
+    "noCanary": false
+  },
+  "fixture": {
+    "path": "/root/DSH/worktrees/r7-eval/test/fixtures/quality-queries-r6.mjs",
+    "queries": 31,
+    "hash": "b4679186dbe0"
+  },
+  "environment": {
+    "cacheDb": "/tmp/r4-eval-15LYcx/pages.db",
+    "notes": [
+      "Cold cache: fresh WEB_SEARCH_CACHE_DB per run.",
+      "Engine identity is read from the provider status line and corroborated by result hosts.",
+      "A rate-limited 360 window makes the plugin answer through Bing; that is recorded as fallback.",
+      "schemaVersion 3: R7 scoring semantics + canary + low-confidence + noise metrics."
+    ]
+  },
+  "canary": {
+    "probes": [
+      {
+        "id": "canary-cn-good-order",
+        "query": "高铁为什么没有安全带",
+        "onTopicAt5": 1,
+        "count": 8,
+        "engine": "bing",
+        "fallback": true,
+        "error": null
+      },
+      {
+        "id": "canary-cn-disney",
+        "query": "上海迪士尼门票",
+        "onTopicAt5": 1,
+        "count": 8,
+        "engine": "bing",
+        "fallback": true,
+        "error": null
+      },
+      {
+        "id": "canary-en-quantum",
+        "query": "quantum entanglement",
+        "onTopicAt5": 1,
+        "count": 6,
+        "engine": "bing",
+        "fallback": false,
+        "error": null
+      }
+    ],
+    "verdict": {
+      "window": "normal",
+      "notes": []
+    }
+  },
+  "summary": {
+    "overall": {
+      "queries": 31,
+      "errors": 0,
+      "queriesWithResults": 31,
+      "emptyRate": 0,
+      "onTopicAt5": 0.4903,
+      "onTopicResultsShare": 0.4632,
+      "goldHitAt3Rate": 0.4516,
+      "goldHostHitAt3Rate": 0.4516,
+      "goldHitAt3TopicRate": 0.3548,
+      "forbidHits": 0,
+      "forbidQueryRate": 0,
+      "noiseAt5Total": 6,
+      "noiseAt5Rate": 0.1613,
+      "lowConfidenceSignaled": 4,
+      "lowConfidenceRate": 0.129,
+      "lowValueAt3Total": 1,
+      "lowValueQueryRate": 0.0323,
+      "uniqueHostsMean": 5,
+      "duplicateRateMean": 0,
+      "duplicateTotal": 0,
+      "snippetCoverageMean": 0.996,
+      "topicCoverageMean": 0.3667,
+      "freshnessRate": 1,
+      "freshnessQueries": 5,
+      "latencyMeanMs": 333,
+      "latencyMedianMs": 311,
+      "engineCounts": {
+        "360": 0,
+        "bing": 31,
+        "unknown": 0
+      },
+      "fallbackRate": 0.8065
+    },
+    "byCategory": {
+      "q-explanation": {
+        "queries": 5,
+        "errors": 0,
+        "queriesWithResults": 5,
+        "emptyRate": 0,
+        "onTopicAt5": 0.8,
+        "onTopicResultsShare": 0.75,
+        "goldHitAt3Rate": 0.6,
+        "goldHostHitAt3Rate": 0.6,
+        "goldHitAt3TopicRate": 0.6,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "noiseAt5Total": 0,
+        "noiseAt5Rate": 0,
+        "lowConfidenceSignaled": 0,
+        "lowConfidenceRate": 0,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 4.6,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.6,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 314,
+        "latencyMedianMs": 309,
+        "engineCounts": {
+          "360": 0,
+          "bing": 5,
+          "unknown": 0
+        },
+        "fallbackRate": 1
+      },
+      "howto-service": {
+        "queries": 4,
+        "errors": 0,
+        "queriesWithResults": 4,
+        "emptyRate": 0,
+        "onTopicAt5": 0.5,
+        "onTopicResultsShare": 0.4118,
+        "goldHitAt3Rate": 0.5,
+        "goldHostHitAt3Rate": 0.5,
+        "goldHitAt3TopicRate": 0.25,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "noiseAt5Total": 2,
+        "noiseAt5Rate": 0.25,
+        "lowConfidenceSignaled": 0,
+        "lowConfidenceRate": 0,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 4.5,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.5,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 307,
+        "latencyMedianMs": 308,
+        "engineCounts": {
+          "360": 0,
+          "bing": 4,
+          "unknown": 0
+        },
+        "fallbackRate": 1
+      },
+      "comparison": {
+        "queries": 4,
+        "errors": 0,
+        "queriesWithResults": 4,
+        "emptyRate": 0,
+        "onTopicAt5": 1,
+        "onTopicResultsShare": 1,
+        "goldHitAt3Rate": 1,
+        "goldHostHitAt3Rate": 1,
+        "goldHitAt3TopicRate": 1,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "noiseAt5Total": 0,
+        "noiseAt5Rate": 0,
+        "lowConfidenceSignaled": 0,
+        "lowConfidenceRate": 0,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 4.25,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.5917,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 421,
+        "latencyMedianMs": 362,
+        "engineCounts": {
+          "360": 0,
+          "bing": 4,
+          "unknown": 0
+        },
+        "fallbackRate": 0.75
+      },
+      "recency-data": {
+        "queries": 6,
+        "errors": 0,
+        "queriesWithResults": 6,
+        "emptyRate": 0,
+        "onTopicAt5": 0.1667,
+        "onTopicResultsShare": 0.1667,
+        "goldHitAt3Rate": 0.1667,
+        "goldHostHitAt3Rate": 0.1667,
+        "goldHitAt3TopicRate": 0,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "noiseAt5Total": 1,
+        "noiseAt5Rate": 0.1667,
+        "lowConfidenceSignaled": 1,
+        "lowConfidenceRate": 0.1667,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 6.67,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 0.9792,
+        "topicCoverageMean": 0.1667,
+        "freshnessRate": 1,
+        "freshnessQueries": 5,
+        "latencyMeanMs": 329,
+        "latencyMedianMs": 329,
+        "engineCounts": {
+          "360": 0,
+          "bing": 6,
+          "unknown": 0
+        },
+        "fallbackRate": 0.8333
+      },
+      "life-services": {
+        "queries": 4,
+        "errors": 0,
+        "queriesWithResults": 4,
+        "emptyRate": 0,
+        "onTopicAt5": 0.55,
+        "onTopicResultsShare": 0.55,
+        "goldHitAt3Rate": 0.5,
+        "goldHostHitAt3Rate": 0.5,
+        "goldHitAt3TopicRate": 0.5,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "noiseAt5Total": 0,
+        "noiseAt5Rate": 0,
+        "lowConfidenceSignaled": 0,
+        "lowConfidenceRate": 0,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 5.5,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.5417,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 311,
+        "latencyMedianMs": 311,
+        "engineCounts": {
+          "360": 0,
+          "bing": 4,
+          "unknown": 0
+        },
+        "fallbackRate": 1
+      },
+      "site-constraint": {
+        "queries": 2,
+        "errors": 0,
+        "queriesWithResults": 2,
+        "emptyRate": 0,
+        "onTopicAt5": 0.5,
+        "onTopicResultsShare": 0.7143,
+        "goldHitAt3Rate": 0.5,
+        "goldHostHitAt3Rate": 0.5,
+        "goldHitAt3TopicRate": 0,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "noiseAt5Total": 0,
+        "noiseAt5Rate": 0,
+        "lowConfidenceSignaled": 1,
+        "lowConfidenceRate": 0.5,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 3.5,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.25,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 404,
+        "latencyMedianMs": 404,
+        "engineCounts": {
+          "360": 0,
+          "bing": 2,
+          "unknown": 0
+        },
+        "fallbackRate": 0.5
+      },
+      "english": {
+        "queries": 3,
+        "errors": 0,
+        "queriesWithResults": 3,
+        "emptyRate": 0,
+        "onTopicAt5": 0,
+        "onTopicResultsShare": 0,
+        "goldHitAt3Rate": 0,
+        "goldHostHitAt3Rate": 0,
+        "goldHitAt3TopicRate": 0,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "noiseAt5Total": 0,
+        "noiseAt5Rate": 0,
+        "lowConfidenceSignaled": 2,
+        "lowConfidenceRate": 0.6667,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 3,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 298,
+        "latencyMedianMs": 306,
+        "engineCounts": {
+          "360": 0,
+          "bing": 3,
+          "unknown": 0
+        },
+        "fallbackRate": 0
+      },
+      "mixed-code": {
+        "queries": 3,
+        "errors": 0,
+        "queriesWithResults": 3,
+        "emptyRate": 0,
+        "onTopicAt5": 0.3333,
+        "onTopicResultsShare": 0.3333,
+        "goldHitAt3Rate": 0.3333,
+        "goldHostHitAt3Rate": 0.3333,
+        "goldHitAt3TopicRate": 0.3333,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "noiseAt5Total": 3,
+        "noiseAt5Rate": 1,
+        "lowConfidenceSignaled": 0,
+        "lowConfidenceRate": 0,
+        "lowValueAt3Total": 1,
+        "lowValueQueryRate": 0.3333,
+        "uniqueHostsMean": 6.33,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.1111,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 305,
+        "latencyMedianMs": 304,
+        "engineCounts": {
+          "360": 0,
+          "bing": 3,
+          "unknown": 0
+        },
+        "fallbackRate": 1
+      }
+    }
+  },
+  "worst": [
+    {
+      "id": "fastapi-websocket",
+      "query": "用FastAPI写一个WebSocket服务",
+      "category": "mixed-code",
+      "failureScore": 0.8667,
+      "onTopicAt5": 0,
+      "goldHitAt3": false,
+      "count": 8,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "baike.baidu.com✗",
+        "www.hgcha.com✗",
+        "zidian.gushici.net✗"
+      ]
+    },
+    {
+      "id": "news-2026-12",
+      "query": "2026年12月重要新闻",
+      "category": "recency-data",
+      "failureScore": 0.8,
+      "onTopicAt5": 0,
+      "goldHitAt3": false,
+      "count": 8,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "www.calendar-365.com✗",
+        "www.gov.cn✗",
+        "chinacalendar.app✗"
+      ]
+    },
+    {
+      "id": "ronaldo-club",
+      "query": "C罗现在效力哪个俱乐部",
+      "category": "recency-data",
+      "failureScore": 0.8,
+      "onTopicAt5": 0,
+      "goldHitAt3": false,
+      "count": 8,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "www.runoob.com✗",
+        "www.w3school.com.cn✗",
+        "www.w3cschool.cn✗"
+      ]
+    },
+    {
+      "id": "quantum-entanglement",
+      "query": "what is quantum entanglement",
+      "category": "english",
+      "failureScore": 0.8,
+      "onTopicAt5": 0,
+      "goldHitAt3": false,
+      "count": 8,
+      "engine": "bing",
+      "fallback": false,
+      "error": null,
+      "top3": [
+        "www.nature.com✗",
+        "quantum-journal.org✗",
+        "www.merriam-webster.com✗"
+      ]
+    },
+    {
+      "id": "hypertension-diet",
+      "query": "高血压饮食注意事项",
+      "category": "life-services",
+      "failureScore": 0.8,
+      "onTopicAt5": 0,
+      "goldHitAt3": false,
+      "count": 6,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "www.amap.com✗",
+        "gaode.com✗",
+        "www.hgcha.com✗"
+      ]
+    },
+    {
+      "id": "budget-keyboard-2026",
+      "query": "best budget mechanical keyboard 2026",
+      "category": "recency-data",
+      "failureScore": 0.8,
+      "onTopicAt5": 0,
+      "goldHitAt3": false,
+      "count": 8,
+      "engine": "bing",
+      "fallback": false,
+      "error": null,
+      "top3": [
+        "www.thefreedictionary.com✗",
+        "www.merriam-webster.com✗",
+        "www.wordreference.com✗"
+      ]
+    },
+    {
+      "id": "disney-ticket",
+      "query": "上海迪士尼门票怎么买",
+      "category": "howto-service",
+      "failureScore": 0.8,
+      "onTopicAt5": 0,
+      "goldHitAt3": false,
+      "count": 8,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "cmp.whlyj.sh.gov.cn✗",
+        "www.tripadvisor.cn✗",
+        "www.zhihu.com✗"
+      ]
+    },
+    {
+      "id": "center-div-css",
+      "query": "how to center a div in css",
+      "category": "english",
+      "failureScore": 0.8,
+      "onTopicAt5": 0,
+      "goldHitAt3": false,
+      "count": 8,
+      "engine": "bing",
+      "fallback": false,
+      "error": null,
+      "top3": [
+        "www.jalopyjournal.com✗",
+        "www.jalopyjournal.com✗",
+        "www.jalopyjournal.com✗"
+      ]
+    },
+    {
+      "id": "worldcup-2026",
+      "query": "2026年世界杯举办城市",
+      "category": "recency-data",
+      "failureScore": 0.8,
+      "onTopicAt5": 0,
+      "goldHitAt3": false,
+      "count": 8,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "www.rili.com.cn✗",
+        "wannianli.tianqi.com✗",
+        "pinjia.day✗"
+      ]
+    },
+    {
+      "id": "crawler-douban",
+      "query": "用Python写一个爬虫抓取豆瓣电影",
+      "category": "mixed-code",
+      "failureScore": 0.8,
+      "onTopicAt5": 0,
+      "goldHitAt3": false,
+      "count": 8,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "www.hgcha.com✗",
+        "zidian.gushici.net✗",
+        "www.hancibao.com✗"
+      ]
+    }
+  ],
+  "retries": [],
+  "queries": [
+    {
+      "id": "why-sky-blue",
+      "query": "为什么天空是蓝色的",
+      "category": "q-explanation",
+      "language": "zh",
+      "latencyMs": 207,
+      "error": null,
+      "count": 7,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "zhuanlan.zhihu.com",
+          "title": "为什么：天空是蓝，云朵是白，晚霞是赤 - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/87420543",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.sohu.com",
+          "title": "为什么天空是蓝色的？不是紫色或红色？一文讲清大气光学奥秘",
+          "url": "https://www.sohu.com/a/1001145730_122607169",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.bohrium.com",
+          "title": "为什么天空是蓝色的？光的散射物理学 | Bohrium",
+          "url": "https://www.bohrium.com/sciencepedia/feynman/keyword/why_is_the_sky_blue",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.toutiao.com",
+          "title": "天空颜色终极科普：为什么天是蓝的、早晚红、中午黄？",
+          "url": "https://www.toutiao.com/article/7606115578499121716/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "wenku.baidu.com",
+          "title": "天空为什么是蓝色的？看完这篇就彻底懂了（瑞利散射原理 ...",
+          "url": "https://wenku.baidu.com/view/d9df81475c1b6bd97f192279168884868762b8d5.html",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.sohu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.bohrium.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "goldHostHitAt3": true,
+      "goldHitAt3Topic": true,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「为什么天空是蓝色的」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "what-zero-copy",
+      "query": "什么是零拷贝",
+      "category": "q-explanation",
+      "language": "zh",
+      "latencyMs": 309,
+      "error": null,
+      "count": 2,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "juejin.cn",
+          "title": "什么是零拷贝？别被“零”字骗了：一次讲透完整链路什么是零 ...",
+          "url": "https://juejin.cn/post/7691917465479315519",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "xiaolincoding.com",
+          "title": "9.1 什么是零拷贝？ | 小林coding",
+          "url": "https://xiaolincoding.com/os/8_network_system/zero_copy.html",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "juejin.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "xiaolincoding.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 2,
+      "goldHitAt3": true,
+      "goldHostHitAt3": true,
+      "goldHitAt3Topic": true,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 2,
+      "uniqueSites": 2,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.25,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「什么是零拷贝」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "mhl-author",
+      "query": "《百年孤独》作者是谁",
+      "category": "q-explanation",
+      "language": "zh",
+      "latencyMs": 387,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.bilibili.com",
+          "title": "【百年孤独 第一季】全八集 超清中字（未删减版）",
+          "url": "https://www.bilibili.com/video/BV1HDhj6wET4/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "book.douban.com",
+          "title": "百年孤独 (豆瓣)",
+          "url": "https://book.douban.com/subject/6082808/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "zhuanlan.zhihu.com",
+          "title": "《百年孤独》深度拆解 - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/24034638141",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "weread.qq.com",
+          "title": "百年孤独 - [哥]加西亚•马尔克斯 - 微信读书",
+          "url": "https://weread.qq.com/web/reader/8bc329705e46708bcb0c164",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "wuguo.org",
+          "title": "《百年孤独》｜加西亚·马尔克斯｜1967年原作出版 ...",
+          "url": "https://wuguo.org/zh-cn/novels/bai-nian-gu-du",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.bilibili.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "book.douban.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "goldHostHitAt3": true,
+      "goldHitAt3Topic": true,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 7,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「《百年孤独》作者是谁」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：百年孤独 / 作者是谁）。",
+      "failureScore": 0
+    },
+    {
+      "id": "everest-height",
+      "query": "珠穆朗玛峰海拔多少米",
+      "category": "q-explanation",
+      "language": "zh",
+      "latencyMs": 365,
+      "error": null,
+      "count": 3,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.greattibettour.com",
+          "title": "珠穆朗玛峰（Qomolangma）——世界最高峰，海拔8848米",
+          "url": "https://www.greattibettour.com/cn/tibet-attractions/mount-everest",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "zhuanlan.zhihu.com",
+          "title": "珠穆朗玛峰登山路线 - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/363356085",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.sohu.com",
+          "title": "世界第一高峰，海拔8848.86米的珠穆朗玛峰，雄伟地矗立在 ...",
+          "url": "https://www.sohu.com/a/860620949_100199564",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.greattibettour.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.sohu.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 3,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 3,
+      "uniqueSites": 3,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.75,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「珠穆朗玛峰海拔多少米」（已切换到备选引擎）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "bullet-train-seatbelt",
+      "query": "为什么高铁没有安全带",
+      "category": "q-explanation",
+      "language": "zh",
+      "latencyMs": 300,
+      "error": null,
+      "count": 5,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.sohu.com",
+          "title": "文言虚词精讲第九弹｜“为”字用法全解：读音、词性与功能的 ...",
+          "url": "https://www.sohu.com/a/992269732_121013664",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.hgcha.com",
+          "title": "《为》的拼音,为字的意思、组词、部首、笔画、笔顺 - 汉语查",
+          "url": "https://www.hgcha.com/zidian/d31412a2.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "zidian.gushici.net",
+          "title": "为怎么读_为的拼音 - 新华字典",
+          "url": "https://zidian.gushici.net/4/4e3a.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.meipian.cn",
+          "title": "汉字解密之 【为 (為、爲)】（高鹏程）",
+          "url": "https://www.meipian.cn/56u1y9iw",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.hanzipi.com",
+          "title": "为字笔画、笔顺、笔划 - 为字怎么写?",
+          "url": "https://www.hanzipi.com/为.html",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.sohu.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.hgcha.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "zidian.gushici.net",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 5,
+      "uniqueSites": 5,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「为什么高铁没有安全带」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：为什么高铁没有安全带）。",
+      "failureScore": 0.8
+    },
+    {
+      "id": "passport-howto",
+      "query": "如何办理护照",
+      "category": "howto-service",
+      "language": "zh",
+      "latencyMs": 294,
+      "error": null,
+      "count": 2,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "ailegal.baidu.com",
+          "title": "如何申请中国护照网上申请",
+          "url": "https://ailegal.baidu.com/legalarticle/qadetail?id=5ff626fc5aa08e241120",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.sohu.com",
+          "title": "最新！中国护照申请办理流程_出入境_身份证_国家",
+          "url": "https://www.sohu.com/a/1035458203_253294",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "ailegal.baidu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.sohu.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 2,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 2,
+      "uniqueSites": 2,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「如何办理护照」（已切换到备选引擎）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "bsod-fix",
+      "query": "电脑蓝屏怎么解决",
+      "category": "howto-service",
+      "language": "zh",
+      "latencyMs": 310,
+      "error": null,
+      "count": 6,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "guanjia.qq.com",
+          "title": "电脑蓝屏怎么解决",
+          "url": "https://guanjia.qq.com/knowledge-base/content/1991",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "blog.csdn.net",
+          "title": "电脑蓝屏怎么办（一）：从小白到自救高手的完整指南",
+          "url": "https://blog.csdn.net/weixin_38717458/article/details/157400804",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "zhuanlan.zhihu.com",
+          "title": "电脑频繁蓝屏怎么办？5个步骤解决 - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/1926962898632185625",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "guanjia.qq.com",
+          "title": "电脑蓝屏怎么解决？腾讯电脑管家蓝屏修复完整方案 · 电脑管家",
+          "url": "https://guanjia.qq.com/blog/pcmgr/article-4618c5a8-aca1-4385-a143-fc1067faf7c5.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "blog.csdn.net",
+          "title": "电脑蓝屏问题排查和解决方案（超全面，超详细） - CSDN博客",
+          "url": "https://blog.csdn.net/qq_42455922/article/details/128186606",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "guanjia.qq.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "blog.csdn.net",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "goldHostHitAt3": true,
+      "goldHitAt3Topic": true,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 3,
+      "uniqueSites": 3,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「电脑蓝屏怎么解决」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "disney-ticket",
+      "query": "上海迪士尼门票怎么买",
+      "category": "howto-service",
+      "language": "zh",
+      "latencyMs": 319,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "cmp.whlyj.sh.gov.cn",
+          "title": "上海概况 - Shanghai",
+          "url": "https://cmp.whlyj.sh.gov.cn/CMP/sho_init.ac?type=3",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.tripadvisor.cn",
+          "title": "2026年12月上海景点攻略-上海旅游必去景点-上海景点大全 ...",
+          "url": "https://www.tripadvisor.cn/Attractions-g308272-Activities-Shanghai.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.zhihu.com",
+          "title": "上海市，是一座怎样的城市？ - 知乎",
+          "url": "https://www.zhihu.com/question/265099992",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "wsb.sh.gov.cn",
+          "title": "Shanghai - 上海市人民政府外事办公室",
+          "url": "https://wsb.sh.gov.cn/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.zhihu.com",
+          "title": "上海 - 知乎",
+          "url": "https://www.zhihu.com/topic/19550818/hot",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "cmp.whlyj.sh.gov.cn",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.tripadvisor.cn",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.zhihu.com",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 7,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「上海迪士尼门票怎么买」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：上海迪士尼门票怎么买）。",
+      "failureScore": 0.8
+    },
+    {
+      "id": "install-docker-linux",
+      "query": "如何在Linux上安装Docker",
+      "category": "howto-service",
+      "language": "mixed",
+      "latencyMs": 305,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "dict.revised.moe.edu.tw",
+          "title": "< 如何 : ㄖㄨˊ ㄏㄜˊ >辭典檢視 - 教育部《重編國語辭典修訂本 ...",
+          "url": "https://dict.revised.moe.edu.tw/dictView.jsp?ID=136356&la=0&powerMode=0",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.zhihu.com",
+          "title": "张悬《如何》歌词解析？ - 知乎",
+          "url": "https://www.zhihu.com/question/46278480",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "music.163.com",
+          "title": "如何 (Skyline) - 焦迈奇 - 专辑 - 网易云音乐",
+          "url": "https://music.163.com/album?id=126686100",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "baike.baidu.com",
+          "title": "如何（2012年张悬演唱歌曲）_百度百科",
+          "url": "https://baike.baidu.com/item/如何/846281",
+          "onTopic": false,
+          "lowValue": true
+        },
+        {
+          "rank": 5,
+          "host": "www.hanyuguoxue.com",
+          "title": "如何（rú hé）- 如何的意思与解释 | 汉语国学",
+          "url": "https://www.hanyuguoxue.com/cidian/ci-1d567bd1e1",
+          "onTopic": false,
+          "lowValue": true
+        }
+      ],
+      "top3": [
+        {
+          "host": "dict.revised.moe.edu.tw",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.zhihu.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "music.163.com",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": true,
+      "goldHostHitAt3": true,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 2,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 2,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「如何在Linux上安装Docker」（已切换到备选引擎）。",
+      "failureScore": 0.7
+    },
+    {
+      "id": "redis-memcached",
+      "query": "Redis和Memcached区别",
+      "category": "comparison",
+      "language": "mixed",
+      "latencyMs": 355,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.runoob.com",
+          "title": "Redis 教程 | 菜鸟教程",
+          "url": "https://www.runoob.com/redis/redis-tutorial.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "github.com",
+          "title": "GitHub - redis/redis: For developers, who are building real-time …",
+          "url": "https://github.com/redis/redis",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "redis.io",
+          "title": "Redis - Real-time data for agents & apps",
+          "url": "https://redis.io/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "zhuanlan.zhihu.com",
+          "title": "【超级详细】一文搞懂redis的所有知识点 - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/663851226",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "blog.csdn.net",
+          "title": "【2026最新】Windows平台Redis安装与优化配置指南（带 ...",
+          "url": "https://blog.csdn.net/2401_87660168/article/details/157725152",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.runoob.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "github.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "redis.io",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "goldHostHitAt3": true,
+      "goldHitAt3Topic": true,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 7,
+      "uniqueSites": 7,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.5,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「Redis和Memcached区别」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "etf-fund",
+      "query": "ETF和基金区别",
+      "category": "comparison",
+      "language": "mixed",
+      "latencyMs": 299,
+      "error": null,
+      "count": 1,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "zhuanlan.zhihu.com",
+          "title": "ETF是什么？为什么要买ETF？ - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/181164683",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 1,
+      "goldHitAt3": true,
+      "goldHostHitAt3": true,
+      "goldHitAt3Topic": true,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 1,
+      "uniqueSites": 1,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「ETF和基金区别」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "kaoyan-math",
+      "query": "考研数学一和数学二区别",
+      "category": "comparison",
+      "language": "zh",
+      "latencyMs": 662,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.chinakaoyan.com",
+          "title": "考研信息网-为考生提供专业、可靠、贴心的考研资讯",
+          "url": "https://www.chinakaoyan.com/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.kaoyan.com",
+          "title": "学而思考研帮_让考研简单不孤单！_考研网（kaoyan.com）",
+          "url": "https://www.kaoyan.com/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.kaoyan.cn",
+          "title": "掌上考研-研究生招生信息网",
+          "url": "https://www.kaoyan.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.eol.cn",
+          "title": "2027考研考试时间安排表",
+          "url": "https://www.eol.cn/kaoshi/ky/zx/202609/t20260924_2777845.shtml",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "yz.chsi.com.cn",
+          "title": "中国研究生招生信息网",
+          "url": "https://yz.chsi.com.cn/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.chinakaoyan.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.kaoyan.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.kaoyan.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "goldHostHitAt3": true,
+      "goldHitAt3Topic": true,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.2,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「考研数学一和数学二区别」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：考研数学一和数学二区别）。",
+      "failureScore": 0
+    },
+    {
+      "id": "k8s-pod-vs-deployment",
+      "query": "kubernetes pod vs deployment",
+      "category": "comparison",
+      "language": "en",
+      "latencyMs": 369,
+      "error": null,
+      "count": 4,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "kubernetes.io",
+          "title": "Kubernetes Documentation",
+          "url": "https://kubernetes.io/docs/home/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.redhat.com",
+          "title": "What is Kubernetes? - Red Hat",
+          "url": "https://www.redhat.com/en/topics/containers/what-is-kubernetes",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "azure.microsoft.com",
+          "title": "What Is Kubernetes? | Microsoft Azure",
+          "url": "https://azure.microsoft.com/en-us/resources/cloud-computing-dictionary/what-is-kubernetes/?msockid=3925905d1ddc6e3f1e8788681c966f6c",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "kubernetes.io",
+          "title": "Kubernetes",
+          "url": "https://kubernetes.io/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "kubernetes.io",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.redhat.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "azure.microsoft.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 4,
+      "goldHitAt3": true,
+      "goldHostHitAt3": true,
+      "goldHitAt3Topic": true,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 3,
+      "uniqueSites": 3,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.6667,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": []
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「kubernetes pod vs deployment」。",
+      "failureScore": 0
+    },
+    {
+      "id": "spring-festival-2026",
+      "query": "2026年春节放假安排",
+      "category": "recency-data",
+      "language": "zh",
+      "latencyMs": 347,
+      "error": null,
+      "count": 7,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.toutiao.com",
+          "title": "2026年春节放假安排公布！2月15日至23日共9天，附调休详情",
+          "url": "https://www.toutiao.com/article/7569421486247789096/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "news.qq.com",
+          "title": "2026年春节放假安排！连放9天！减少调休！_腾讯新闻",
+          "url": "https://news.qq.com/rain/a/20260106A07BL200",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "its.holiday",
+          "title": "2026春节放假：2月15日至23日连休9天",
+          "url": "https://its.holiday/zh/cn/2026/holiday/spring-festival",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "zhuanlan.zhihu.com",
+          "title": "春节假期共9天！2026年放假安排公布 - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/1969105221952181935",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "m.gmw.cn",
+          "title": "春节假期共9天 2026年放假安排来了！",
+          "url": "https://m.gmw.cn/2025-11/04/content_1304211331.htm",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.toutiao.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "news.qq.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "its.holiday",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 7,
+      "uniqueSites": 7,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": 1,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「2026年春节放假安排」（已切换到备选引擎）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "worldcup-2026",
+      "query": "2026年世界杯举办城市",
+      "category": "recency-data",
+      "language": "zh",
+      "latencyMs": 305,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.rili.com.cn",
+          "title": "万年历2026年日历表_日历网",
+          "url": "https://www.rili.com.cn/wannianli/2026/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "wannianli.tianqi.com",
+          "title": "【2026年日历带农历】2026阳历阴历对照表_2026年放假 ...",
+          "url": "https://wannianli.tianqi.com/2026/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "pinjia.day",
+          "title": "2026年放假安排时间表（含调休补班日历，可订阅）｜拼假日历",
+          "url": "https://pinjia.day/cn/2026",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.calendar-365.com",
+          "title": "2026 Calendar",
+          "url": "https://www.calendar-365.com/2026-calendar.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "chinacalendar.app",
+          "title": "2026中国节假日安排｜放假、调休、补班日历",
+          "url": "https://chinacalendar.app/zh-cn/2026-china-holidays",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.rili.com.cn",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "wannianli.tianqi.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "pinjia.day",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 7,
+      "uniqueSites": 7,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": 1,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「2026年世界杯举办城市」（已切换到备选引擎）。",
+      "failureScore": 0.8
+    },
+    {
+      "id": "gdp-2025",
+      "query": "2025年中国GDP增长率",
+      "category": "recency-data",
+      "language": "zh",
+      "latencyMs": 311,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.stats.gov.cn",
+          "title": "中华人民共和国2025年国民经济和社会发展统计公报",
+          "url": "https://www.stats.gov.cn/sj/zxfbhjd/202602/t20260228_1962662.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.gov.cn",
+          "title": "中华人民共和国2025年国民经济和社会发展统计公报__中国 ...",
+          "url": "https://www.gov.cn/lianbo/202602/content_7059980.htm",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.rili.com.cn",
+          "title": "万年历2025年日历表_日历网",
+          "url": "https://www.rili.com.cn/wannianli/2025/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "movie.douban.com",
+          "title": "豆瓣2025年度电影榜单",
+          "url": "https://movie.douban.com/annual/2025/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "news.cctv.com",
+          "title": "2025年将有哪些大事？12张图带你速览_新闻频道_央视网 ...",
+          "url": "https://news.cctv.com/2025/01/02/ARTIwaqKdfjPhjg8gDXe4Stt250102.shtml",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.stats.gov.cn",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.gov.cn",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.rili.com.cn",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": true,
+      "goldHostHitAt3": true,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 7,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 0.875,
+      "topicCoverage": 0,
+      "freshness": 1,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「2025年中国GDP增长率」（已切换到备选引擎）。",
+      "failureScore": 0.7
+    },
+    {
+      "id": "news-2026-12",
+      "query": "2026年12月重要新闻",
+      "category": "recency-data",
+      "language": "zh",
+      "latencyMs": 354,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.calendar-365.com",
+          "title": "2026 Calendar",
+          "url": "https://www.calendar-365.com/2026-calendar.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.gov.cn",
+          "title": "2026年政府工作报告解读_中国政府网",
+          "url": "https://www.gov.cn/zhuanti/2026qglh/2026zfgzbgjd/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "chinacalendar.app",
+          "title": "2026中国节假日安排｜放假、调休、补班日历",
+          "url": "https://chinacalendar.app/zh-cn/2026-china-holidays",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "baike.baidu.com",
+          "title": "2026年_百度百科",
+          "url": "https://baike.baidu.com/item/2026%E5%B9%B4%E8",
+          "onTopic": false,
+          "lowValue": true
+        },
+        {
+          "rank": 5,
+          "host": "www.gov.cn",
+          "title": "国务院办公厅关于2026年部分节假日安排的通知_其他_中国 ...",
+          "url": "https://www.gov.cn/zhengce/content/202511/content_7047090.htm",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.calendar-365.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.gov.cn",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "chinacalendar.app",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 1,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 1,
+      "uniqueHosts": 7,
+      "uniqueSites": 7,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": 1,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「2026年12月重要新闻」（已切换到备选引擎）。",
+      "failureScore": 0.8
+    },
+    {
+      "id": "ronaldo-club",
+      "query": "C罗现在效力哪个俱乐部",
+      "category": "recency-data",
+      "language": "zh",
+      "latencyMs": 336,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.runoob.com",
+          "title": "C 语言教程 | 菜鸟教程",
+          "url": "https://www.runoob.com/cprogramming/c-tutorial.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.w3school.com.cn",
+          "title": "C 语言教程 - W3School.com.cn",
+          "url": "https://www.w3school.com.cn/c/index.asp",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.w3cschool.cn",
+          "title": "C语言教程_w3cschool教程",
+          "url": "https://www.w3cschool.cn/c/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.runoob.com",
+          "title": "C 基础语法 - 菜鸟教程",
+          "url": "https://www.runoob.com/cprogramming/c-basic-syntax.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "blog.csdn.net",
+          "title": "C语言入门到精通，这一篇就够了（13万字笔记） - CSDN博客",
+          "url": "https://blog.csdn.net/weixin_44617968/article/details/117661182",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.runoob.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.w3school.com.cn",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.w3cschool.cn",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「C罗现在效力哪个俱乐部」（已切换到备选引擎）。",
+      "failureScore": 0.8
+    },
+    {
+      "id": "budget-keyboard-2026",
+      "query": "best budget mechanical keyboard 2026",
+      "category": "recency-data",
+      "language": "en",
+      "latencyMs": 322,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.thefreedictionary.com",
+          "title": "Best - definition of best by The Free Dictionary",
+          "url": "https://www.thefreedictionary.com/best",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.merriam-webster.com",
+          "title": "BEST Definition & Meaning - Merriam-Webster",
+          "url": "https://www.merriam-webster.com/dictionary/best",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.wordreference.com",
+          "title": "best - WordReference.com Dictionary of English",
+          "url": "https://www.wordreference.com/definition/best",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.bestbuy.com",
+          "title": "Computers & Tablets - Best Buy",
+          "url": "https://www.bestbuy.com/site/electronics/computers-pcs/abcat0500000.c?id%3Dabcat0500000",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "dictionary.cambridge.org",
+          "title": "BEST | meaning - Cambridge Learner's Dictionary",
+          "url": "https://dictionary.cambridge.org/dictionary/learner-english/best",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.thefreedictionary.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.merriam-webster.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.wordreference.com",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": true,
+      "lowConfidenceMarkers": [
+        "准确性存疑"
+      ],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": 1,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": [
+          "no-exact-hit",
+          "generic-drift"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「best budget mechanical keyboard 2026」（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）。",
+      "failureScore": 0.8
+    },
+    {
+      "id": "weather-beijing",
+      "query": "明天北京天气",
+      "category": "life-services",
+      "language": "zh",
+      "latencyMs": 314,
+      "error": null,
+      "count": 5,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.tianqi.com",
+          "title": "【北京天气预报】北京天气预报一周,北京天气预报15天,30天 ...",
+          "url": "https://www.tianqi.com/beijing/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.weather.com.cn",
+          "title": "【北京天气】北京40天天气预报,北京更长预报,北京天气日历 ...",
+          "url": "https://www.weather.com.cn/weather40d/101010100.shtml",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.nmc.cn",
+          "title": "北京-天气预报",
+          "url": "https://www.nmc.cn/publish/forecast/ABJ/beijing.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.weather.com.cn",
+          "title": "北京天气预报,北京7天天气预报,北京15天天气预报,北京天气查询",
+          "url": "https://www.weather.com.cn/weather/101010100.shtml",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.tianqi.com",
+          "title": "北京 天气预报30天",
+          "url": "https://www.tianqi.com/beijing/30/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.tianqi.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.weather.com.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.nmc.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "goldHostHitAt3": true,
+      "goldHitAt3Topic": true,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 3,
+      "uniqueSites": 3,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「北京天气」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "hypertension-diet",
+      "query": "高血压饮食注意事项",
+      "category": "life-services",
+      "language": "zh",
+      "latencyMs": 325,
+      "error": null,
+      "count": 6,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.amap.com",
+          "title": "高德地图官网 - 在线地图查询_路线规划_实时路况与导航",
+          "url": "https://www.amap.com/）",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "gaode.com",
+          "title": "高德地图路线规划_驾车/公交/步行/骑行导航_高德地图",
+          "url": "https://gaode.com/dir",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.hgcha.com",
+          "title": "《高》的拼音,高字的意思、组词、部首、笔画、笔顺 - 汉语查",
+          "url": "https://www.hgcha.com/zidian/abba35b1.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "dict.revised.moe.edu.tw",
+          "title": "< 高 : ㄍㄠ >辭典檢視 - 教育部《重編國語辭典修訂本》2021",
+          "url": "https://dict.revised.moe.edu.tw/dictView.jsp?ID=4000&la=0&powerMode=0",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "map.amap.com",
+          "title": "地点搜索 - 高德地图",
+          "url": "http://map.amap.com/",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.amap.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "gaode.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.hgcha.com",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 5,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「高血压饮食注意事项」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：高血压饮食注意事项）。",
+      "failureScore": 0.8
+    },
+    {
+      "id": "hangzhou-food",
+      "query": "杭州西湖附近美食推荐",
+      "category": "life-services",
+      "language": "zh",
+      "latencyMs": 308,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "zhuanlan.zhihu.com",
+          "title": "杭州不得不去的十个地方 - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/150679193",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.hangzhou.gov.cn",
+          "title": "杭州市人民政府门户网站",
+          "url": "https://www.hangzhou.gov.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.chinahora.com",
+          "title": "杭州必看景点：杭州十大最佳旅游景点 CHINAHORA",
+          "url": "https://www.chinahora.com/zh-CN/what-to-see-in-hangzhou-china/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.hangzhou.com.cn",
+          "title": "杭州网-杭州-新闻-门户-权威亲民-关注民生-国家重点新闻网站",
+          "url": "https://www.hangzhou.com.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.ehangzhou.gov.cn",
+          "title": "Hangzhou, China ( 浙江杭州) | Official site of Hangzhou, Zhejiang …",
+          "url": "https://www.ehangzhou.gov.cn/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.hangzhou.gov.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.chinahora.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 7,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.6667,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「杭州西湖附近美食推荐」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：杭州西湖附近美食推荐）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "labor-probation",
+      "query": "劳动合同试用期规定",
+      "category": "life-services",
+      "language": "zh",
+      "latencyMs": 295,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.samr.gov.cn",
+          "title": "中华人民共和国劳动合同法",
+          "url": "https://www.samr.gov.cn/zw/zfxxgk/fdzdgknr/bgt/art/2023/art_0abfdd261c03417b949df19d869add8d.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "theory.gmw.cn",
+          "title": "马克思主义如何理解“劳动” _光明网",
+          "url": "https://theory.gmw.cn/2023-07/24/content_36717110.htm",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.zdic.net",
+          "title": "劳动的意思|汉典「劳动」词语解释",
+          "url": "https://www.zdic.net/hans/劳动",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.samr.gov.cn",
+          "title": "中华人民共和国劳动法",
+          "url": "https://www.samr.gov.cn/zw/zfxxgk/fdzdgknr/bgt/art/2023/art_d9aa750028b14b99a776cb93726a360d.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.qstheory.cn",
+          "title": "习近平总书记谈劳动 - 求是网",
+          "url": "https://www.qstheory.cn/zhuanqu/2022-05/01/c_1128613817.htm",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.samr.gov.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "theory.gmw.cn",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.zdic.net",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0.2,
+      "onTopicCount5": 1,
+      "goldHitAt3": true,
+      "goldHostHitAt3": true,
+      "goldHitAt3Topic": true,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.5,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「劳动合同试用期规定」（已切换到备选引擎）。",
+      "failureScore": 0.52
+    },
+    {
+      "id": "site-github-react",
+      "query": "site:github.com react hooks",
+      "category": "site-constraint",
+      "language": "en",
+      "latencyMs": 456,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.runoob.com",
+          "title": "React 教程 | 菜鸟教程",
+          "url": "https://www.runoob.com/react/react-tutorial.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "react.dev",
+          "title": "Quick Start – React",
+          "url": "https://react.dev/learn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.reactjs.cn",
+          "title": "React 官方中文文档 | React中文文档镜像",
+          "url": "https://www.reactjs.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "react.nodejs.cn",
+          "title": "React 中文网",
+          "url": "https://react.nodejs.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "react.dev",
+          "title": "React",
+          "url": "https://react.dev/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.runoob.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "react.dev",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.reactjs.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": true,
+      "lowConfidenceMarkers": [
+        "忽略了\\s*site"
+      ],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 5,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.5,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": []
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「site:github.com react hooks」（搜索引擎忽略了 site:github.com 约束，未返回该站点结果，以下为普通查询结果）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "site-zhihu-ml",
+      "query": "site:zhihu.com 如何学习机器学习",
+      "category": "site-constraint",
+      "language": "zh",
+      "latencyMs": 352,
+      "error": null,
+      "count": 2,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.zhihu.com",
+          "title": "张悬《如何》歌词解析？ - 知乎",
+          "url": "https://www.zhihu.com/question/46278480",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.zhihu.com",
+          "title": "初次创业该如何开始？ - 知乎",
+          "url": "https://www.zhihu.com/question/20076649",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.zhihu.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.zhihu.com",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": true,
+      "goldHostHitAt3": true,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 1,
+      "uniqueSites": 1,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「site:zhihu.com 如何学习机器学习」（已切换到备选引擎）。",
+      "failureScore": 0.7
+    },
+    {
+      "id": "center-div-css",
+      "query": "how to center a div in css",
+      "category": "english",
+      "language": "en",
+      "latencyMs": 306,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.jalopyjournal.com",
+          "title": "Dual quads CFM ? | The H.A.M.B. - The Jalopy Journal",
+          "url": "https://www.jalopyjournal.com/forum/threads/dual-quads-cfm.854788/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.jalopyjournal.com",
+          "title": "Hot Rods - slip yoke engagement | The H.A.M.B.",
+          "url": "https://www.jalopyjournal.com/forum/threads/slip-yoke-engagement.1098448/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.jalopyjournal.com",
+          "title": "Period correct hose clamps | The H.A.M.B. - The Jalopy Journal",
+          "url": "https://www.jalopyjournal.com/forum/threads/period-correct-hose-clamps.481467/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.jalopyjournal.com",
+          "title": "Features - Auburn Style Dash ? | The H.A.M.B.",
+          "url": "https://www.jalopyjournal.com/forum/threads/auburn-style-dash.378257/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.jalopyjournal.com",
+          "title": "Air Ride on a straight front axle? | The H.A.M.B. - The Jalopy Journal",
+          "url": "https://www.jalopyjournal.com/forum/threads/air-ride-on-a-straight-front-axle.439228/",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.jalopyjournal.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.jalopyjournal.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.jalopyjournal.com",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": true,
+      "lowConfidenceMarkers": [
+        "准确性存疑"
+      ],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 1,
+      "uniqueSites": 1,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": [
+          "no-exact-hit",
+          "generic-drift"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「how to center a div in css」（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）。",
+      "failureScore": 0.8
+    },
+    {
+      "id": "quantum-entanglement",
+      "query": "what is quantum entanglement",
+      "category": "english",
+      "language": "en",
+      "latencyMs": 330,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.nature.com",
+          "title": "Quantum physics - Latest research and news | Nature",
+          "url": "https://www.nature.com/subjects/quantum-physics",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "quantum-journal.org",
+          "title": "Quantum – the open journal for quantum science",
+          "url": "https://quantum-journal.org/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.merriam-webster.com",
+          "title": "QUANTUM Definition & Meaning - Merriam-Webster",
+          "url": "https://www.merriam-webster.com/dictionary/quantum",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.britannica.com",
+          "title": "Quantum | Definition & Facts | Britannica",
+          "url": "https://www.britannica.com/science/quantum",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "dictionary.cambridge.org",
+          "title": "QUANTUM | English meaning - Cambridge Dictionary",
+          "url": "https://dictionary.cambridge.org/dictionary/english/quantum",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.nature.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "quantum-journal.org",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.merriam-webster.com",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 7,
+      "uniqueSites": 7,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": []
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「what is quantum entanglement」。",
+      "failureScore": 0.8
+    },
+    {
+      "id": "mrna-vaccine",
+      "query": "how does mRNA vaccine work",
+      "category": "english",
+      "language": "en",
+      "latencyMs": 259,
+      "error": null,
+      "count": 2,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.tivocommunity.com",
+          "title": "TiVo Community Forum",
+          "url": "https://www.tivocommunity.com/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.tivocommunity.com",
+          "title": "susi.comcast.net security certificate | TiVo Community Forum",
+          "url": "https://www.tivocommunity.com/threads/susi-comcast-net-security-certificate.589460/",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.tivocommunity.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.tivocommunity.com",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 0,
+      "lowConfidenceSignaled": true,
+      "lowConfidenceMarkers": [
+        "准确性存疑"
+      ],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 1,
+      "uniqueSites": 1,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": [
+          "no-exact-hit",
+          "generic-drift"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「how does mRNA vaccine work」（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）。",
+      "failureScore": 0.8
+    },
+    {
+      "id": "excel-mysql",
+      "query": "Python读取Excel写入MySQL示例",
+      "category": "mixed-code",
+      "language": "mixed",
+      "latencyMs": 303,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "docs.python.org",
+          "title": "Python 教程 — Python 3.15.3 文档",
+          "url": "https://docs.python.org/zh-cn/3/tutorial/index.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.runoob.com",
+          "title": "Python 基础教程 | 菜鸟教程",
+          "url": "https://www.runoob.com/python/python-tutorial.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "pythonlang.cn",
+          "title": "欢迎来到 Python - Python 编程语言",
+          "url": "https://pythonlang.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "baike.baidu.com",
+          "title": "Python（计算机编程语言）_百度百科",
+          "url": "https://baike.baidu.com/item/Python/407313",
+          "onTopic": true,
+          "lowValue": true
+        },
+        {
+          "rank": 5,
+          "host": "www.python.org",
+          "title": "Download Python | Python.org",
+          "url": "https://www.python.org/downloads/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "docs.python.org",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.runoob.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "pythonlang.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "goldHostHitAt3": true,
+      "goldHitAt3Topic": true,
+      "noiseAt5": 1,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 1,
+      "uniqueHosts": 5,
+      "uniqueSites": 4,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.3333,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「Python读取Excel写入MySQL示例」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "fastapi-websocket",
+      "query": "用FastAPI写一个WebSocket服务",
+      "category": "mixed-code",
+      "language": "mixed",
+      "latencyMs": 307,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "baike.baidu.com",
+          "title": "使用_百度百科",
+          "url": "https://baike.baidu.com/item/使用/7741550",
+          "onTopic": false,
+          "lowValue": true
+        },
+        {
+          "rank": 2,
+          "host": "www.hgcha.com",
+          "title": "《用》的拼音,用字的意思、组词、部首、笔画、笔顺 - 汉语查",
+          "url": "https://www.hgcha.com/zidian/b21c4f67.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "zidian.gushici.net",
+          "title": "用怎么读_用的拼音 - 新华字典",
+          "url": "https://zidian.gushici.net/5/7528.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.hancibao.com",
+          "title": "用_用字的拼音,意思,字典释义 - 《新华字典》 - 汉辞宝",
+          "url": "https://www.hancibao.com/zi/7528",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "pedia.cloud.edu.tw",
+          "title": "用 的意思、注音與解釋 | 教育百科",
+          "url": "https://pedia.cloud.edu.tw/Entry/Detail?title=用",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "baike.baidu.com",
+          "onTopic": false,
+          "lowValue": true
+        },
+        {
+          "host": "www.hgcha.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "zidian.gushici.net",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 1,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 1,
+      "lowValueAt5": 1,
+      "uniqueHosts": 7,
+      "uniqueSites": 7,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「用FastAPI写一个WebSocket服务」（已切换到备选引擎）。",
+      "failureScore": 0.8667
+    },
+    {
+      "id": "crawler-douban",
+      "query": "用Python写一个爬虫抓取豆瓣电影",
+      "category": "mixed-code",
+      "language": "mixed",
+      "latencyMs": 304,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.hgcha.com",
+          "title": "《用》的拼音,用字的意思、组词、部首、笔画、笔顺 - 汉语查",
+          "url": "https://www.hgcha.com/zidian/b21c4f67.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "zidian.gushici.net",
+          "title": "用怎么读_用的拼音 - 新华字典",
+          "url": "https://zidian.gushici.net/5/7528.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.hancibao.com",
+          "title": "用_用字的拼音,意思,字典释义 - 《新华字典》 - 汉辞宝",
+          "url": "https://www.hancibao.com/zi/7528",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "pedia.cloud.edu.tw",
+          "title": "用 的意思、注音與解釋 | 教育百科",
+          "url": "https://pedia.cloud.edu.tw/Entry/Detail?title=用",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.hanyuguoxue.com",
+          "title": "用（yòng）- 用的意思与解释 | 汉语国学",
+          "url": "https://www.hanyuguoxue.com/zidian/zi-29992",
+          "onTopic": false,
+          "lowValue": true
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.hgcha.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "zidian.gushici.net",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.hancibao.com",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0,
+      "onTopicCount5": 0,
+      "goldHitAt3": false,
+      "goldHostHitAt3": false,
+      "goldHitAt3Topic": false,
+      "noiseAt5": 1,
+      "lowConfidenceSignaled": false,
+      "lowConfidenceMarkers": [],
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 1,
+      "uniqueHosts": 7,
+      "uniqueSites": 7,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「用Python写一个爬虫抓取豆瓣电影」（已切换到备选引擎）。",
+      "failureScore": 0.8
+    }
+  ]
+}
