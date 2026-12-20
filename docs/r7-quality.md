@@ -82,6 +82,11 @@ Round 6 的 31 条“全新、未针对优化”评测集上 on-topic@5 只有 5
   - 两者任一 `unsure=true` 即追加 `LOW_CONFIDENCE_NOTICE`；`degraded` 为真但 `unsure` 为假时，
     中文也追加该 notice，英文沿用原 `（引擎未真正命中该查询的具体词…）` 文案；
   - 成功改写后不标 low-confidence（`degradedReason` 已清空）。
+- 英文词条退化（word-lookup）信号保留（review 后修复，`9c42aa7`）：
+  `degradedReason = answerIsDegraded(...) ?? (chinese ? undefined : englishAnswerIsDegraded(query, sources))`。
+  通用判定只看“主题词是否在标题/摘要里出现”——`center a div` 被词典页回答时每行都含 `center`，
+  会漏报；合并后英文词典/通用词退化仍会进入低置信提示与改写候选。新增测试
+  `runSearch reports an English dictionary word-lookup answer as low confidence`。
 - 说明：无结果（`sources.length === 0`）的路径由既有“未找到结果”文案处理，不在此 notice 范围。
 
 ### 2.3 无操作重建保护
@@ -96,7 +101,7 @@ Round 6 的 31 条“全新、未针对优化”评测集上 on-topic@5 只有 5
   （3 条样本）；其余 R3 门控断言不变。
 - `test/qa-contract.test.mjs`、`test/unit-compat.test.mjs`：maxResults 测试的行数据加上 query 中的词，
   让答案保持 on-topic，从而继续测 maxResults clamp 而不是被 R7 的 off-topic 裁剪影响。
-- 新增 `test/unit-r7-quality.test.mjs`（20 条）：模板（每条 live 验证对）、退化判定、`runSearch` 改写
+- 新增 `test/unit-r7-quality.test.mjs`（21 条）：模板（每条 live 验证对）、退化判定、`runSearch` 改写
   成功/不成功/健康跳过/天气跳过、低置信度三行样本与 notice、no-op 重建保护、`onTopicCount`。
 - 新增 `scripts/r7-probe.mjs`：`--raw`（直连引擎比较原句/候选的 on-topic 数）与 `--full`（走 `runSearch`）。
 
@@ -104,8 +109,9 @@ Round 6 的 31 条“全新、未针对优化”评测集上 on-topic@5 只有 5
 
 在 `r7-quality` worktree（base `70832e1`）：
 
-- `node --test test/unit-r7-quality.test.mjs` → **20 tests / 20 pass / 0 fail**（~1.2s，离线 stub）。
-- `node --test test/*.test.mjs` → **385 tests / 365 pass / 0 fail / 20 todo**（~20s）。
+- `node --test test/unit-r7-quality.test.mjs` → **21 tests / 21 pass / 0 fail**（~1.2s，离线 stub）。
+- `node --test test/*.test.mjs` → 在 `r7-quality` 为 **385 tests / 365 pass / 0 fail / 20 todo**；
+  合并 `r7/eval` 后的集成为 **387 tests / 367 pass / 0 fail / 20 todo**（~20s）。
 - 新增测试均为离线确定性测试（`stubFetch` 路由 `m.so.com` 到 captcha 302，使 `runSearch` 记录 360 冷却并回退 Bing），不依赖网络。
 - 集成后的 live A/B（新口径 R7 集 24 条、R6 集 31 条、R4 集 47 条）与窗口标注见 `docs/r7-eval.md`。
 
