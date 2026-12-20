@@ -6,6 +6,10 @@
 
 > 本次评测**未修改 `index.js`**。所有产出都在 `test/`、`scripts/`、`docs/` 下。
 
+> **口径更新（R7）**：本文的旧口径把 gold 域名命中/泛词也算 on-topic；R7 起改为 on-topic 必须命中具体主题词并拆分
+> `goldHostHitAt3`/`goldHitAt3Topic`，同一份 R4 代码在新口径下的基线为 89.36%（旧口径 92.34%）。
+> 新口径定义、R7 定向集与同窗口 A/B 见 [docs/r7-eval.md](r7-eval.md)；本文旧数字保留为历史记录，不与新口径直接比较。
+
 ---
 
 ## 1. 交付物

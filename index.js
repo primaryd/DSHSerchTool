@@ -2897,13 +2897,12 @@ function filterOffTopicResults(sources, query) {
     return onTopicSource(source, runs, tokens)
   })
   // If the filter leaves fewer than 2 on-topic rows, the engine's whole list was
-  // mostly off-topic (e.g. `如何用 Python 实现决策树` → 8 dictionary/song rows, only
-  // 1–2 genuinely on-topic). Returning the original list would re-introduce every
-  // off-topic row; returning `kept` (even a single row) at least returns the one row
-  // that IS on-topic. The `>= 2` guard exists to avoid *empty* results on queries
-  // that legitimately have 2+ good rows — when `kept.length === 1` there is exactly
-  // one good row and it should survive.
-  if (kept.length === 0) return sources
+  // If nothing at all survives, the whole answer was off-topic (e.g.
+  // `how to center a div in css` → dictionary/PDF rows about the word "center"). Returning
+  // all eight rows would re-introduce every off-topic row; returning nothing would turn a
+  // poor answer into no answer. Keep a short sample of the engine's head so the caller sees
+  // what the engine actually returned, and let `runSearch` mark the answer low-confidence.
+  if (kept.length === 0) return sources.slice(0, OFF_TOPIC_FALLBACK_ROWS)
   return kept
 }
 
@@ -2972,6 +2971,206 @@ const TIME_REWRITE_MAX_ON_TOPIC = 3
  * subject and the answer drifted (豆瓣:昨天, 网易云音乐:最近).
  */
 const TIME_DRIFT_MIN_TITLES = 2
+
+/**
+ * The fixed low-confidence notice appended to `content` when the answer could not be
+ * made to address the query.
+ *
+ * One sentence, byte-identical everywhere it is used, because callers and evaluation
+ * harnesses detect it by regex. Do not reword one copy without the others:
+ *
+ *   /引擎可能未命中查询关键词，结果仅供参考/
+ *
+ * Fires when the answer was degraded and no rewrite rescued it, and when
+ * `filterOffTopicResults` kept nothing on topic.
+ */
+const LOW_CONFIDENCE_NOTICE = '（引擎可能未命中查询关键词，结果仅供参考，请谨慎参考）'
+
+/** How many rows survive when the whole list was off topic (kept=0). */
+const OFF_TOPIC_FALLBACK_ROWS = 3
+
+/**
+ * What "the answer is degraded" means for a query of this shape.
+ *
+ * R3 introduced `englishAnswerIsDegraded` for English only, because Chinese degradation
+ * was supposed to be caught by the per-term rebuild. That left a hole: the rebuild only
+ * runs for *pure-Chinese* queries, so a mixed query (`如何在Linux上安装Docker`,
+ * `用Python写一个爬虫抓取豆瓣电影`) and any query whose rebuild also failed still came back
+ * "successfully" with rows about a different subject, and nothing told the caller.
+ *
+ * Degraded means, over the first `min(len, 10)` rows:
+ *
+ *   - the list matches less than DEGRADED_RELEVANCE (34%) of the query's topic tokens
+ *     (`relevanceScore` — the same score the rebuild trigger already uses), or
+ *   - fewer than 40% of the top five rows mention any topic term.
+ *
+ * The second signal is what catches a list that is *nearly* on topic by the first
+ * measure but whose head — the part a reader actually sees — answers something else.
+ *
+ * Returns the reason string, or undefined for an acceptable answer.
+ */
+function answerIsDegraded(sources, tokens, limit = 10) {
+  if (!Array.isArray(sources) || sources.length === 0) return undefined
+  const topic = (tokens ?? []).filter(token => token.length >= 2)
+  if (topic.length === 0) return undefined
+  const judged = sources.slice(0, Math.min(sources.length, limit))
+  if (relevanceScore(judged, topic) < DEGRADED_RELEVANCE) return 'low-relevance'
+  const top = judged.slice(0, 5)
+  const share = onTopicCount(top, topic) / top.length
+  if (share < 0.4) return 'low-top-share'
+  return undefined
+}
+
+/**
+ * Chinese/mixed rewrite candidates, in the order they are tried.
+ *
+ * Every template here was verified live on Bing on 2026-12-20 (docs/r7-quality.md has
+ * the before/after table). The rule behind them is the same in each case: Bing's
+ * Chinese segmentation turns a *sentence* into a per-character or per-word query and
+ * answers a different subject, while a space-separated noun-phrase form of the same
+ * question is resolved correctly.
+ *
+ *   - 「为什么X没有Y」 → 「X为什么没有Y」 — the question word stays, the subject moves to the
+ *     front so the compound X is segmented first (为什么高铁没有安全带 → 1/8 on topic;
+ *     高铁为什么没有安全带 → 8/8).
+ *   - 「X怎么买 / 怎么办理 / 多少钱」 → 「X」 — the verb is what degrades the query.
+ *   - 「如何在X上安装Y」/「如何用X写一个Y」 → 「X Y 安装/服务」 — the action survives, last,
+ *     because Bing matches the Latin identifier first when it leads.
+ *   - 「用X写一个爬虫抓取Y」 → 「Y 爬虫 X」 — the target leads; measured live,
+ *     「Python 豆瓣电影 爬虫」 answers with Python tutorials while 「豆瓣电影 爬虫 Python」
+ *     answers about the site.
+ *   - 「如何学习X」 → 「X 入门」 — a "how to learn" question is answered by an intro
+ *     resource, and 入门 is the word those pages use.
+ *   - 「办理X需要什么材料」 → 「X 办理 材料」.
+ *   - 「C罗」 → 「罗纳尔多」 — the Chinese nickname is ambiguous to the index; the
+ *     transliterated surname is what the encyclopedia pages use. Deliberately NOT the
+ *     full name 克里斯蒂亚诺·罗纳尔多: on this window Bing answered that with 360-browser junk.
+ *
+ * Operators are part of the query contract (`site:` is re-attached, quoted phrases and
+ * parentheses skip the whole rewrite). At most one candidate is returned.
+ */
+function buildAnchorRewriteCandidates(query) {
+  const raw = String(query ?? '').trim()
+  if (!raw) return []
+  if (/["()]/.test(raw)) return []
+  const sitePrefix = (() => {
+    const m = /^(site:[^\s]+)\s+/i.exec(raw)
+    return m ? { prefix: m[1], rest: raw.slice(m[0].length).trim() } : undefined
+  })()
+  const body = sitePrefix ? sitePrefix.rest : raw
+  const withSite = (text) => (sitePrefix ? `${sitePrefix.prefix} ${text}` : text)
+  const out = []
+  const add = (text) => {
+    const value = withSite(text)
+    if (value && value !== raw && !out.includes(value)) out.push(value)
+  }
+
+  // 「为什么X没有Y」 → 「X为什么没有Y」.
+  let m = /^为什么(.{2,}?)没有(.+)$/.exec(body)
+  if (m && !/[？?。]$/.test(m[2])) add(`${m[1]}为什么没有${m[2]}`)
+
+  // 「X怎么买 / 怎么办理 / 怎么申请 / 多少钱」 → 「X」.
+  m = /^(.{2,}?)(?:怎么买|怎么办理|怎么申请|怎么预约|怎么领|多少钱)$/.exec(body)
+  if (m) add(m[1])
+
+  // 「如何在<平台>上安装<X>」 → 「<平台> <X> 安装」.
+  m = /^如何在\s*(.{1,24}?)\s*上(?:安装|部署|配置|使用|运行)\s*(.+)$/.exec(body)
+  if (m) add(`${m[1]} ${m[2]} 安装`)
+
+  // 「如何用 <技术> 写一个 <X>」 → 「<技术> <X>」.
+  m = /^如何用\s*([^写实现开发做]{1,24}?)\s*(?:写|实现|开发|搭建|做)\s*(?:一个|个)?\s*(.+)$/.exec(body)
+  if (m) add(`${m[1]} ${m[2]}`)
+
+  // 「用 <语言> 写一个爬虫抓取 <目标>」 → 「<目标> 爬虫 <语言>」. The middle part (爬虫) is kept
+  // only when it is not the crawler word itself, so 「用 Go 实现一个抓取 GitHub 的爬虫」 is
+  // skipped rather than rewritten into 「GitHub 的爬虫 爬虫 Go」.
+  m = /^用\s*([^写实现开发做]{1,12}?)\s*(?:写|实现|开发|做)\s*(?:一个|个)?\s*((?:(?!抓取|爬取|采集)[\s\S]){0,8}?)(?:抓取|爬取|采集)\s*(.+)$/.exec(body)
+  if (m && !/爬取|采集/.test(m[2]) && !/的爬虫$/.test(m[3])) add(`${m[3]} 爬虫 ${m[1]}`)
+
+  // 「如何学习 <X>」 → 「<X> 入门」.
+  // The modifiers are part of the question frame, not the topic: 「如何系统学习机器学习」 is
+  // still answered by an intro resource.
+  m = /^如何\s*(?:系统|快速|高效|从零|入门|零基础)?\s*(?:学习|入门|学会)\s*(.{2,})$/.exec(body)
+  if (m) add(`${m[1]} 入门`)
+
+  // 「办理 <X> 需要什么材料」 → 「<X> 办理 材料」.
+  m = /^办理(.{2,}?)需要(?:什么|哪些)(?:材料|证件|手续)$/.exec(body)
+  if (m) add(`${m[1]} 办理 材料`)
+
+  // 「C罗」 → 「罗纳尔多」, as the leading subject only. A space after 罗纳尔多 keeps the
+  // transliterated name as its own segment (the form that was verified live).
+  if (body.startsWith('C罗')) add(`罗纳尔多 ${body.replace(/^C罗\s*/, '')}`.trim())
+
+  return out.slice(0, 1)
+}
+
+/**
+ * English rewrite candidates: strip the question frame and the shopping modifiers.
+ *
+ * Verified live on Bing 2026-12-20 (docs/r7-quality.md). The pattern is the same as the
+ * Chinese templates: the question frame is what the index answers, and the bare topic
+ * is what it resolves.
+ *
+ *   what is X            → X        (what is quantum entanglement → quantum entanglement)
+ *   how does X work      → X        (how does mRNA vaccine work → mRNA vaccine)
+ *   how to X             → X        (how to center a div in css → center a div in css —
+ *                                    still degraded; the candidate is safe, the answer is not)
+ *   best/top X           → X
+ *   budget/cheap X       → X
+ *   X 2026 / X in 2026   → X        (a bare year is a modifier, not a topic)
+ *
+ * Returns at most one candidate, or an empty list when no template applies.
+ */
+function buildEnglishRewriteCandidates(query) {
+  const raw = String(query ?? '').trim()
+  if (!raw || isChineseQuery(raw)) return []
+  if (maskSearchOperators(raw) !== raw || /["'()]/.test(raw)) return []
+  const out = []
+  const add = (text) => {
+    const value = (text ?? '').replace(/\s+/g, ' ').trim()
+    if (!value || value === raw) return
+    if (englishContentWords(value).length === 0) return
+    if (!out.includes(value)) out.push(value)
+  }
+  let m = /^what (?:is|are|was|were)\s+(.+)$/i.exec(raw)
+  if (m) add(m[1])
+  m = /^how (?:does|do|did|can)\s+(.+?)\s+(?:work|works|function|functions)$/i.exec(raw)
+  if (m) add(m[1])
+  m = /^how (?:to|do i|can i|do you)\s+(.+)$/i.exec(raw)
+  if (m) add(m[1])
+  m = /^(?:best|top|greatest)\s+(.+)$/i.exec(raw)
+  if (m) add(m[1])
+  m = /^(?:budget|cheap|cheapest|affordable|low[- ]cost)\s+(.+)$/i.exec(raw)
+  if (m) add(m[1])
+  m = /^(.+?)\s+(?:in\s+)?(?:19|20)\d{2}$/i.exec(raw)
+  if (m) add(m[1])
+  m = /^(?:19|20)\d{2}\s+(.+)$/i.exec(raw)
+  if (m) add(m[1])
+  return out.slice(0, 1)
+}
+
+/**
+ * Candidates to try when the answer is degraded, most promising first.
+ *
+ * Chinese/mixed queries get the anchor templates and then the generic time-term strip
+ * (`stripTimeTerms`, which already exists for deictic and year-only queries); English
+ * queries get the frame-stripping templates plus the R5 specificity-collapse candidate.
+ * The two families do not mix: a mixed query keeps its Latin identifiers intact.
+ */
+function degradedRewriteCandidates(query) {
+  const raw = String(query ?? '').trim()
+  if (!raw) return []
+  if (isChineseQuery(raw)) {
+    const anchor = buildAnchorRewriteCandidates(raw)
+    const stripped = stripTimeTerms(raw)
+    const all = stripped !== undefined ? [...anchor, stripped] : anchor
+    return all.filter((text, index) => text !== raw && all.indexOf(text) === index)
+  }
+  const english = buildEnglishRewriteCandidates(raw)
+  const collapsed = englishSpecificityRetryQuery(raw)
+  const all = collapsed !== undefined ? [...english, collapsed] : english
+  return all.filter((text, index) => text !== raw && all.indexOf(text) === index)
+}
 
 // ---------------------------------------------------------------------------
 // Rank fusion and reranking.
@@ -5545,7 +5744,11 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
           || result.sources.filter(source => isWordLookup(source)).length >= Math.ceil(result.sources.length / 2)
           || (/^\s*\d/.test(query) && relevanceScore(result.sources, splitQueryTerms(query)) === 0)
         const retryTerms = rebuildable ? splitQueryTerms(query) : []
-        if (degraded && retryTerms.length >= 1) {
+        // A rebuild of a one-term query is a no-op: it would search the same term the
+        // combined request already searched, then label the answer 「已按词分别搜索并合并：<原句>」
+        // and spend a second request for nothing. Only a list of two or more terms is
+        // worth a rebuild; otherwise the answer is filtered in place below.
+        if (degraded && retryTerms.length >= 2) {
           const retry = await runTermSearch(undefined, chinese, retryTerms, maxResults, deadline, signal)
           if (retry.result !== undefined && retry.result.sources.length > 0) {
             result = retry.result
@@ -5591,46 +5794,83 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
         result = { ...result, sources: mergeRanked(result.sources, [], query, maxResults) }
       }
 
-      // Whether the English answer is a degraded one. Measured live from this host
-      // (docs/r3-engine.md): Bing has no real English documents for specific technical
-      // queries, so `git rebase interactive squash` answers the Git *install* pages and
-      // `python dns resolver dnspython` answers generic python.org rows — and it does so
-      // on BOTH indexes. Retrying the other index was implemented and measured first: for
-      // every degraded query the retry was degraded in the same way (0/6 recovered), so
-      // the extra round trip was removed rather than shipped. What remains is honest
-      // signalling: the rows are still returned (they are on-topic for the query's common
-      // word, and for `machine learning tutorial` the same index answers well), but the
-      // caller is told the engine did not really answer the specific terms.
+      // Whether the answer is degraded at all, and if so, whether one rewrite rescues it.
       //
-      // English only. A Chinese answer's degradation is handled by the per-term rebuild and
-      // the time rewrite above, which this must not disturb.
-      let englishDegraded = result !== undefined && result.sources.length > 0 && !chinese
-        ? englishAnswerIsDegraded(query, result.sources)
-        : undefined
-      // When the answer collapsed to the query's common first word, retry once without
-      // that word (see englishSpecificityRetryQuery). The retry is adopted only when it
-      // really matched more of the original query and is not degraded itself, and it is
-      // best-effort: a failed second request never discards the answer already held.
-      let englishRetried
-      if (englishDegraded === 'specificity-collapse' && result !== undefined && result.sources.length > 0
-        && deadline - Date.now() >= MIN_FALLBACK_REMAINING_MS) {
-        const retryQuery = englishSpecificityRetryQuery(query)
-        if (retryQuery !== undefined) {
+      // Measured live from this host (docs/r3-engine.md, docs/r7-quality.md): Bing does not
+      // really answer a *sentence*. `git rebase interactive squash` answers the Git install
+      // pages, and the Chinese side is the same failure in another language —
+      // `为什么高铁没有安全带` matched 1 of 8 rows on topic and `如何在Linux上安装Docker`
+      // answered about the word 如何 itself (0/8). A space-separated noun-phrase rewrite of
+      // the same question is what the index can resolve (8/8 and 8/8 respectively); each
+      // template in `buildAnchorRewriteCandidates` / `buildEnglishRewriteCandidates` was
+      // verified live before it was added.
+      //
+      // The loop is deliberately narrow:
+      //   - it only runs when the answer IS degraded, so a healthy query never pays for an
+      //     extra request;
+      //   - it tries one candidate at a time and stops at the first that strictly improves
+      //     the on-topic count of the ORIGINAL query's topic terms — the candidate is scored
+      //     by the question asked, not by its own rewrite;
+      //   - a failed request never discards the answer already held.
+      // `onTopicCount` is the acceptance gate. For English, the R5 gate
+      // (`matchedEnglishTerms`, at least 3 rows, not degraded itself) is applied on top
+      // because a two-word English query has too few terms for an on-topic count to mean
+      // much.
+      let degradedRewrite
+      let degradedReason
+      let degradedFallback = false
+      if (result !== undefined && result.sources.length > 0) {
+        const topicTerms = topicTokens(queryTokens(query)).filter(term => term.length >= 2)
+        // The generic detector only looks at whether the answer's words cover the query's
+        // terms; it cannot see that an English query was answered by dictionary pages for
+        // one of its words (`center a div` → Cambridge's entry for "center"). Keep the
+        // English word-lookup check in the loop so that case still reports low confidence
+        // and is still eligible for an English rewrite.
+        degradedReason = answerIsDegraded(result.sources, topicTerms)
+          ?? (chinese ? undefined : englishAnswerIsDegraded(query, result.sources))
+        // A weather query was already normalised to 「<地名>天气」, which is the form that
+        // works; a rewrite on top of it is never appropriate.
+        const candidates = degradedReason !== undefined && normalizedWeather === undefined
+          ? degradedRewriteCandidates(query)
+          : []
+        const originalOnTopic = onTopicCount(result.sources, topicTerms)
+        const originalMatched = chinese ? undefined : matchedEnglishTerms(query, result.sources).length
+        for (const candidate of candidates) {
+          if (deadline - Date.now() < MIN_FALLBACK_REMAINING_MS) break
           try {
-            const originalMatched = matchedEnglishTerms(query, result.sources).length
-            const retry = await attemptSearchAny(undefined, usedEngine ?? preferred, false, retryQuery, maxResults, deadline, signal)
-            let usable = mergeRanked(retry.sources, [], retryQuery, maxResults)
-            usable = filterYearOnlyResults(usable, retryQuery)
-            usable = filterOffTopicResults(usable, retryQuery)
-            const retryMatched = matchedEnglishTerms(query, usable).length
-            if (usable.length >= 3 && retryMatched >= 2 && retryMatched > originalMatched
-              && englishAnswerIsDegraded(query, usable) === undefined) {
+            const retry = await attemptSearchAny(undefined, usedEngine ?? preferred, chinese, candidate, maxResults, deadline, signal)
+            let usable = mergeRanked(retry.sources, [], candidate, maxResults)
+            usable = filterYearOnlyResults(usable, candidate)
+            usable = filterOffTopicResults(usable, candidate)
+            // Judged against the ORIGINAL query: a rewrite that finds rows about its own
+            // words but not about the question is not an improvement.
+            const onTopic = onTopicCount(usable, topicTerms)
+            let accepted
+            if (chinese) {
+              accepted = usable.length >= 2 && onTopic > originalOnTopic
+            } else {
+              const retryMatched = matchedEnglishTerms(query, usable).length
+              accepted = usable.length >= 3 && retryMatched >= 2 && retryMatched > originalMatched
+                && englishAnswerIsDegraded(query, usable) === undefined
+            }
+            if (accepted) {
               result = { ...result, sources: usable }
-              englishRetried = retryQuery
-              englishDegraded = undefined
+              usedEngine = retry.engine ?? usedEngine
+              degradedRewrite = candidate
+              degradedReason = undefined
+              break
             }
           } catch (error) {
             if (signal.aborted) throw reasonOf(signal)
+          }
+        }
+        // No rewrite rescued it: keep the rows that do address the query, and remember
+        // that the answer is not a confident one so the caller is told (see `content`).
+        if (degradedRewrite === undefined && degradedReason !== undefined) {
+          const cleaned = keepRelevant(result.sources, queryTokens(query)).filter(source => !isWordLookup(source))
+          if (cleaned.length >= 2 && cleaned.length < result.sources.length) {
+            result = { ...result, sources: cleaned }
+            degradedFallback = true
           }
         }
       }
@@ -5651,9 +5891,17 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
       // rows that fail the topic gate and keep the original list whenever
       // fewer than two rows would survive — a mixed query whose whole
       // answer is off-topic is never emptied (see filterOffTopicResults).
+      let offTopicTrimmed = false
       if (result !== undefined && result.sources.length > 0) {
         const filtered = filterOffTopicResults(result.sources, query)
-        if (filtered.length !== result.sources.length) result = { ...result, sources: filtered }
+        if (filtered.length !== result.sources.length) {
+          // `filterOffTopicResults` keeps at most OFF_TOPIC_FALLBACK_ROWS when nothing is
+          // on topic. Say that the list is a sample of off-topic rows rather than
+          // presenting three unrelated pages as the answer.
+          offTopicTrimmed = filtered.length > 0
+            && filtered.every(source => onTopicSource(source, wholeRuns(query), topicTokens(queryTokens(query))) !== true)
+          result = { ...result, sources: filtered }
+        }
       }
 
       if (!result || result.sources.length === 0) {
@@ -5668,10 +5916,16 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
       const askedSite = siteHost(query)
       const siteMissed = askedSite !== undefined
         && result.sources.every(source => !sourceMatchesSiteConstraint(source, askedSite))
+      // The answer is flagged low-confidence when the engine did not really address the
+      // query and nothing rescued it. `degradedFallback` means rows were dropped and what
+      // remains is the on-topic subset; `offTopicTrimmed` means nothing was on topic and
+      // the rows are a sample. Both are "the engine missed the query".
+      const unsure = degradedFallback || offTopicTrimmed
+      const degraded = degradedRewrite === undefined && degradedReason !== undefined && !unsure
       return {
         sources: result.sources,
         truncated: result.truncated,
-        content: `本地搜索（HTTP）通过 ${engineName} 搜索「${query}」${usedEngine !== preferred ? "（已切换到备选引擎）" : ""}${supplemented ? `（因结果偏少，已用另一引擎补充，共 ${result.sources.length} 条）` : ""}${result.rebuiltFrom ? `（引擎把该查询降级成单字，已按词分别搜索并合并：${result.rebuiltFrom.join(" / ")}）` : ""}${englishRetried ? `（引擎把该查询降级到了通用词，已去掉首个通用词改写为「${englishRetried}」重试）` : ""}${englishDegraded ? "（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）" : ""}${siteMissed ? `（搜索引擎忽略了 site:${askedSite} 约束，未返回该站点结果，以下为普通查询结果）` : ""}。`,
+        content: `本地搜索（HTTP）通过 ${engineName} 搜索「${query}」${usedEngine !== preferred ? "（已切换到备选引擎）" : ""}${supplemented ? `（因结果偏少，已用另一引擎补充，共 ${result.sources.length} 条）` : ""}${result.rebuiltFrom ? `（引擎把该查询降级成单字，已按词分别搜索并合并：${result.rebuiltFrom.join(" / ")}）` : ""}${degradedRewrite ? `（引擎未命中该问法，已改写为「${degradedRewrite}」重试）` : ""}${degraded ? (chinese ? LOW_CONFIDENCE_NOTICE : "（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）") : ""}${unsure ? LOW_CONFIDENCE_NOTICE : ""}${siteMissed ? `（搜索引擎忽略了 site:${askedSite} 约束，未返回该站点结果，以下为普通查询结果）` : ""}。`,
       }
     } finally {
       clearTimeout(timer)
@@ -6007,6 +6261,8 @@ export {
   mergeRanked, isWordLookup, isWordLookupQuery, splitQueryTerms, isSingleTermRebuild,
   isEnglishWordLookup, englishAnswerIsDegraded, englishContentWords,
   englishSpecificityRetryQuery, matchedEnglishTerms,
+  answerIsDegraded, buildAnchorRewriteCandidates, buildEnglishRewriteCandidates,
+  degradedRewriteCandidates, LOW_CONFIDENCE_NOTICE, OFF_TOPIC_FALLBACK_ROWS,
   normalizeWeatherQuery, isNoiseSource, titleIsTimeWord,
   onTopicCount, noiseCount, distinctHostCount, mergeTermResults, hostOf, siteOf,
   canonicalUrl, dedupeNearDuplicates, nearDuplicateTitle,

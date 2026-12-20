@@ -6,6 +6,10 @@
 - 方式：冷缓存、每条间隔 4s、`maxResults=8`、fresh cache DB；31 条 0 错误、0 重试
 - 产物：`test/fixtures/quality-queries-r6.mjs`、`scripts/r6-fresh-eval.mjs`、`test/unit-r6-fixture.test.mjs`、`docs/r6-eval.json`、`docs/r6-eval.log`
 
+> **口径更新（R7）**：本文的旧口径把 gold 域名命中/泛词也算 on-topic；R7 起改为 on-topic 必须命中具体主题词并拆分
+> `goldHostHitAt3`/`goldHitAt3Topic`，同一份 R6 代码在新口径下的基线为 49.03%（旧口径 58.71%），
+> R7 实现后同窗口 A/B 为 65.6%。新口径与 R7 定向集见 [docs/r7-eval.md](r7-eval.md)；本文旧数字保留为历史记录。
+
 ## 0. 结论摘要
 
 | 指标 | R6（本轮，31 条全新） | R4 基线（`docs/r4-eval-baseline.json`，47 条，03:35Z） |

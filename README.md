@@ -125,22 +125,25 @@
 | **R4** | 47 条质量评测集；360 健康窗口调度与分页、限流快速失败 | 47 条基线：前 5 条相关率 92.34%、标准站点命中率 70.21%；360 被限流时同一查询 1570ms → 1272ms | [docs/r4-eval-suite.md](docs/r4-eval-suite.md)、[docs/r4-quality.md](docs/r4-quality.md) |
 | **R5** | 英文去首词重试、`site:` 约束松弛、中文单字连接词不再当主题 | 47 条集：前 5 条相关率 92.34% → **94.04%**；标准站点命中率 70.21%（持平）；独立站点数 4.94 → 5.36 | [docs/r5-quality.md](docs/r5-quality.md) |
 | **R6** | 全新 31 条测试集（8 类句式/领域）+ 现场实测（不改代码） | 前 5 条相关率 **58.71%**、标准站点命中率 **51.61%**；主因是 360 限流 + Bing 当前窗口退化；附改进建议 | [docs/r6-quality-report.md](docs/r6-quality-report.md) |
+| **R7** | 评测口径修正（on-topic 需具体主题词、gold 拆域名/内容、canary、低置信/噪声/延迟）；R7 24 条定向探针集；问句改写、诚实低置信提示、3 条 off-topic 样本、无操作重建保护、英文词条低置信保留 | R7 定向集 on-topic@5 0% → **20.83%**（恢复 5/24）；R6 49.03% → **65.6%**；R4（新口径）89.36% → **91.49%**；噪声 8→4（R4）/6→2（R6）/8→2（R7） | [docs/r7-quality.md](docs/r7-quality.md)、[docs/r7-eval.md](docs/r7-eval.md) |
 
 > R4/R5 的 47 条集和 R6 的 31 条集**不是同一套题**，而且 Bing 在不同时间窗口的表现差别很大，所以 92%/94% 和 58.7% 不能直接当成「代码变差了」来比较。
+> R7 起口径更严（on-topic 必须命中具体主题词，gold 域名本身不算 on-topic），R4/R6 的旧数字不能与新口径直接比：
+> 同一份 R4 代码在新口径下是 89.36%，R6 是 49.03%，R7 实现后在 09:43–09:5x UTC 的同窗口 A/B 中为 91.49%/65.6%。
 
 ## 已知限制
 
 - **360 被限流**：受限网络下 `www.so.com` 会返回 302 跳到 `qcaptcha.so.com`，插件判定被拦截后回退 Bing，不会伪造结果。R4 起用健康窗口调度（90 秒内最多 3 次、60 秒起步退避）减少无效探测；截至 R5/R6 验证时 360 仍被限流，所以健康时的分页收益（`pn=2`）还没有真实 A/B 数据。
-- **混合查询**：`如何用 Python 实现决策树` 这类句首是虚词的查询，Bing 会把「如何」当成主题，返回词典/歌曲页（R5 的英文重试不覆盖）；360 健康时能正常回答，但当前环境 360 被限流。R3 试过改写查询，实测 Bing 上同样不可用，未合并（见 [docs/r3-query-rewrite.md](docs/r3-query-rewrite.md)）。
-- **英文查询**：R3 做退化检测与警告；R5 增加「去掉首个通用词重试一次」，对 `python asyncio timeout`、`react useEffect cleanup function` 有明显改善。词条/单字查询（如查单词）和重试后仍不达标的查询（如 `rust borrow checker lifetime`）会保留警告；当前环境没有第二可用引擎。
+- **混合/问句查询**：R7 起对「引擎把问句当主题」的退化答案做一次定向改写（如 `如何用 Python 实现决策树` → `Python 决策树`、`为什么高铁没有安全带` → `高铁为什么没有安全带`），仅当答案退化时触发、且被原查询主题词验收；R4 的 `mixed-howto-python-dt` 因此 0%→100%。但 360 限流时时间敏感（2026 世界杯/新闻/经济）和多锚点（`Redis 和 Memcached 区别`）仍会失败或只命中一个锚点；比较类暂无模板。
+- **英文查询**：R3 做退化检测与警告；R5 增加「去掉首个通用词重试一次」；R7 增加英文问句模板（`how does X work` → `X` 等），并把英文词条（word-lookup）低置信判定保留在通用路径里。2 个内容词的英文查询（如 `quantum entanglement`）仍可能不触发退化判定；强退化窗口下改写也救不回，仍会标低置信。
 - **引擎本身会波动**：R6 直连 Bing 验证过，有些坏结果是 Bing 返回的（首词坍缩、通用词、甚至无关内容），不全是插件解析的问题；建议对比前后效果时在同一条查询上连续 A/B 几次。
-- **整条回答跑题**：过滤规则在只剩不到 2 条时会恢复原列表（避免直接清空回答），所以极少数整条跑题的查询仍会返回原结果；这是为避免「什么都不返回」做的取舍（见 [docs/r3-gate.md](docs/r3-gate.md) §6）。
-- **`site:` 约束**：引擎忽略 `site:` 时客户端无法强制，R5 起不再把 8 条塌缩成 1 条，而是返回完整结果并明确提示约束未满足；因此 `site:` 类查询的标准站点命中率仍偏低（见 [docs/r5-quality.md](docs/r5-quality.md) §3）。
+- **整条回答跑题**：R7 起当过滤后一条 on-topic 都不剩时，返回引擎头部 3 条样本并附低置信提示（`（引擎可能未命中查询关键词，结果仅供参考，请谨慎参考）`），不再把整表伪装成答案；但 `site:` 被忽略、多锚点只中一个等场景仍可能返回偏题结果，只是会明确提示。
+- **`site:` 约束**：引擎忽略 `site:` 时客户端无法强制，R5 起不再把 8 条塌缩成 1 条，而是返回完整结果并明确提示约束未满足；R7 增加低置信提示，但没有真正恢复站点约束，因此 `site:` 类查询的标准站点命中率仍偏低（见 [docs/r7-eval.md](docs/r7-eval.md) §5.2）。
 - **真实网络/浏览器测试不进 CI**：`scripts/bench.mjs`、`scripts/live-probes.mjs`、`test/live-probe.mjs` 需要外网和 Lightpanda，保持手动执行。
 
 ## 测试与基准
 
-测试套件完全离线：`fetch`、DNS 和浏览器都通过「接缝」打桩，不需要外网、Lightpanda 或 Playwright。当前 Node 24 下：**365 条测试 / 345 通过 / 0 失败 / 20 todo**（todo 是已知未修问题的标记，不算失败）。
+测试套件完全离线：`fetch`、DNS 和浏览器都通过「接缝」打桩，不需要外网、Lightpanda 或 Playwright。当前 Node 24 下：**387 条测试 / 367 通过 / 0 失败 / 20 todo**（todo 是已知未修问题的标记，不算失败）。
 
 ```sh
 # 离线全量测试（当前约 19 秒）
@@ -160,9 +163,10 @@ node scripts/bench.mjs
 node scripts/bench.mjs --queries "决策树 算法" "北京天气"
 node scripts/bench.mjs --offline
 
-# 搜索质量评测：R4（47 条）与 R6（31 条）
+# 搜索质量评测：R4（47 条）、R6（31 条）与 R7（24 条定向集，新口径）
 node scripts/quality-eval-r4.mjs
 node scripts/r6-fresh-eval.mjs
+node scripts/r7-eval.mjs --fixture test/fixtures/quality-queries-r7.mjs --out /tmp/r7.json --delay 4500
 ```
 
 真实环境的实测记录、评测方法与原始数据见下方文档索引。
@@ -184,3 +188,7 @@ node scripts/r6-fresh-eval.mjs
 | [docs/r5-quality.md](docs/r5-quality.md) | R5 英文退化重试、`site:` 松弛、单字连接词 |
 | [docs/r6-quality-report.md](docs/r6-quality-report.md) | R6 全新 31 条测试集实测、直连证据与归因 |
 | [docs/r6-eval.json](docs/r6-eval.json) | R6 逐条原始结果（top5、耗时、状态、指标） |
+| [docs/r7-quality.md](docs/r7-quality.md) | R7 问句改写、诚实低置信提示、无操作重建保护与测试 |
+| [docs/r7-eval.md](docs/r7-eval.md) | R7 新口径、24 条定向探针集、基线/同窗口 A/B 与归因 |
+| [docs/r7-eval-baseline-r4.json](docs/r7-eval-baseline-r4.json) / [r6](docs/r7-eval-baseline-r6.json) / [r7](docs/r7-eval-baseline-r7.json) | 新口径基线逐条数据 |
+| [docs/r7-eval-post-r4.json](docs/r7-eval-post-r4.json) / [r6](docs/r7-eval-post-r6.json) / [r7](docs/r7-eval-post-r7.json) | R7 实现后同窗口 A/B 逐条数据 |
