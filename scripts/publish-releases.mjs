@@ -143,7 +143,7 @@ for (const rel of selected) {
   if (action === 'create') {
     payload.tag_name = rel.tag
     payload.prerelease = false
-    payload.make_latest = rel.latest ? 'true' : 'false'
+    payload.make_latest = !opts.draft && rel.latest ? 'true' : 'false'
     if (!opts.draft) payload.draft = false
   } else if (action === 'update') {
     payload.make_latest = rel.latest ? 'true' : 'false'
