@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-web-search-lightpanda",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "private": true,
   "type": "module",
   "description": "Lightpanda/360 web search and article fetch providers for DSH: replaces the built-in web_search / web_fetch providers through the official web seam.",
@@ -11,6 +11,7 @@
   },
   "files": [
     "index.js",
+    "aliases.js",
     "cordis.patch.yml",
     "locale/en.json",
     "locale/zh.json",

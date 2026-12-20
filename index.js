@@ -30,6 +30,7 @@ import { lookup as dnsLookup } from 'node:dns/promises'
 import net from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { applyQueryAliases, registerAliasTool, recordAliasOutcome } from './aliases.js'
 
 const require = createRequire(import.meta.url)
 /**
@@ -5736,10 +5737,16 @@ async function runFetch(url, timeoutMs, callerSignal) {
 
 /** Queue for a slot, then search primary engine, falling back to the other one. */
 async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
+  // Alias rewriting runs before everything else: hyphen/dot proper nouns are split by the
+  // engine (Counter-Strike → CSGO, Node.js → NodeJS, GPT-4 → GPT4), while site:/filetype:/
+  // -term/quoted spans are passed through untouched (see applyQueryAliases).
+  const aliasResult = applyQueryAliases(rawQuery, SEARCH_OPERATOR_RE)
+  const aliasedQuery = aliasResult.query
+  const appliedAliases = aliasResult.applied
   // 天气类查询先规范化成「地名+天气」：Bing 对多词中文查询会拆分并跑偏到旅游内容，
   // 而单一「<地名>天气」实测稳定命中天气页。规范化后不再参与按词拆分。
-  const normalizedWeather = normalizeWeatherQuery(rawQuery)
-  const query = normalizedWeather ?? rawQuery
+  const normalizedWeather = normalizeWeatherQuery(aliasedQuery)
+  const query = normalizedWeather ?? aliasedQuery
   if (callerSignal?.aborted) throw cancelledError()
 
   const chinese = isChineseQuery(query)
@@ -6093,10 +6100,20 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
       // the rows are a sample. Both are "the engine missed the query".
       const unsure = degradedFallback || offTopicTrimmed
       const degraded = degradedRewrite === undefined && degradedReason !== undefined && !unsure
+      // Alias bookkeeping: only a healthy answer counts as a success for the alias. A
+      // rewrite (or a degraded/unsure answer) means the alias alone was not enough, so a
+      // model alias is not promoted on borrowed credit.
+      if (appliedAliases.length > 0) {
+        recordAliasOutcome(appliedAliases, degradedRewrite === undefined && degradedReason === undefined && !unsure)
+      }
+      // Preserve the pre-alias display for healthy queries; when an alias fired, show the
+      // original wording next to the rewritten query the engine actually received.
+      const shownQuery = appliedAliases.length > 0 ? rawQuery : query
+      const aliasNote = appliedAliases.length > 0 ? `（已按别名改写为「${query}」）` : ''
       return {
         sources: result.sources,
         truncated: result.truncated,
-        content: `本地搜索（HTTP）通过 ${engineName} 搜索「${query}」${usedEngine !== preferred ? "（已切换到备选引擎）" : ""}${supplemented ? `（因结果偏少，已用另一引擎补充，共 ${result.sources.length} 条）` : ""}${result.rebuiltFrom ? `（引擎把该查询降级成单字，已按词分别搜索并合并：${result.rebuiltFrom.join(" / ")}）` : ""}${degradedRewrite ? `（引擎未命中该问法，已改写为「${degradedRewrite}」重试）` : ""}${degraded ? (chinese ? LOW_CONFIDENCE_NOTICE : "（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）") : ""}${unsure ? LOW_CONFIDENCE_NOTICE : ""}${siteMissed ? `（搜索引擎忽略了 site:${askedSite} 约束，未返回该站点结果，以下为普通查询结果）` : ""}。`,
+        content: `本地搜索（HTTP）通过 ${engineName} 搜索「${shownQuery}」${aliasNote}${usedEngine !== preferred ? "（已切换到备选引擎）" : ""}${supplemented ? `（因结果偏少，已用另一引擎补充，共 ${result.sources.length} 条）` : ""}${result.rebuiltFrom ? `（引擎把该查询降级成单字，已按词分别搜索并合并：${result.rebuiltFrom.join(" / ")}）` : ""}${degradedRewrite ? `（引擎未命中该问法，已改写为「${degradedRewrite}」重试）` : ""}${degraded ? (chinese ? LOW_CONFIDENCE_NOTICE : "（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）") : ""}${unsure ? LOW_CONFIDENCE_NOTICE : ""}${siteMissed ? `（搜索引擎忽略了 site:${askedSite} 约束，未返回该站点结果，以下为普通查询结果）` : ""}。`,
       }
     } finally {
       clearTimeout(timer)
@@ -6323,6 +6340,9 @@ export function apply(ctx, config = {}) {
   const disposeFetch = typeof ctx.web.registerFetchProvider === 'function'
     ? ctx.web.registerFetchProvider(fetchProvider)
     : () => {}
+  // Alias management is optional, like fetch: a Host without a tools service still gets
+  // search and fetch. When present, the tool manages model-verified query aliases only.
+  const disposeAliasTool = registerAliasTool(ctx)
 
   // On disposal or HMR reload: unregister, close the shared browser and drop the cache.
   let disposedEffect = false
@@ -6331,6 +6351,7 @@ export function apply(ctx, config = {}) {
     disposedEffect = true
     disposeSearch()
     disposeFetch()
+    disposeAliasTool?.()
     clearPageCache()
     void shutdownBrowser()
   })
@@ -6346,6 +6367,7 @@ export {
   normalizedQueryKey, readPageCache, writePageCache, clearPageCache,
   decodeEntities, isEngineInternal, keepSource, parseBingHtml, parseSoHtml, parseBaiduHtml,
   queryTokens, extractSearchOperators, relevanceScore, degradedRetryQuery, stripTimeTerms,
+  SEARCH_OPERATOR_RE,
   hasRecencyIntent, keepRelevant, mergeSupplement,
   wholeRuns, onTopicSource, filterYearOnlyResults, filterOffTopicResults, topicTokens, isOperatorToken, siteHost, sourceMatchesSiteConstraint, foldSeparators, fuseByRrf, bm25Tokens, bm25Scores, rerank, selectDiverse,
   mergeRanked, isWordLookup, isWordLookupQuery, splitQueryTerms, isSingleTermRebuild,

@@ -13,3 +13,10 @@ process.env.WEB_SEARCH_CACHE_DB = join(
   tmpdir(),
   `dsh-web-search-test-${process.pid}-${Date.now()}.db`,
 )
+// The alias database has the same module-load pattern (read in aliases.js). Give each
+// test process its own empty file so seed rules apply and model rules never leak between
+// files.
+process.env.WEB_SEARCH_ALIAS_DB = join(
+  tmpdir(),
+  `dsh-web-search-alias-test-${process.pid}-${Date.now()}.db`,
+)

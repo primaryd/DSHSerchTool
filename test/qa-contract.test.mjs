@@ -31,7 +31,7 @@ test('inject is ["web"] and apply is exported', () => {
   assert.equal(typeof apply, 'function')
 })
 
-test('cordis patch replaces the built-in web providers and registers no tool', () => {
+test('cordis patch replaces the built-in web providers and registers no search tool', () => {
   const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
   assert.match(patch, /id: web-search-lightpanda/)
   assert.match(patch, /name: '@local\/dsh-web-search-lightpanda'/)
@@ -42,12 +42,16 @@ test('cordis patch replaces the built-in web providers and registers no tool', (
   assert.doesNotMatch(patch, /lightpanda_search/)
 })
 
-test('providers register with the documented ids and no standalone tool', async () => {
+test('providers register with the documented ids and only the alias-management tool', async () => {
   const harness = createHarness()
   try {
     assert.equal(harness.providers.search.id, 'lightpanda-search')
     assert.equal(harness.providers.fetch.id, 'lightpanda-article')
-    assert.equal(harness.tools.length, 0, 'the plugin replaces web_search instead of adding a tool')
+    // Search is replaced through the web seam, not exposed as a tool. The only tool is
+    // `search_alias`, which manages query aliases and is not a search entry point.
+    assert.equal(harness.tools.length, 1)
+    assert.equal(harness.tools[0].name, 'search_alias')
+    assert.equal(harness.tools.some(tool => /search|fetch/i.test(tool.name) && tool.name !== 'search_alias'), false)
     // Both providers expose the same availability function.
     assert.equal(harness.providers.fetch.available(), harness.providers.search.available())
   } finally {
@@ -91,7 +95,7 @@ test('disposal unregisters providers and makes further searches fail', async () 
   await harness.dispose()
   assert.equal(harness.providers.search, null, 'search unregistered')
   assert.equal(harness.providers.fetch, null, 'fetch unregistered')
-  assert.equal(harness.tools.length, 0, 'no standalone tool to unregister')
+  assert.equal(harness.tools.length, 0, 'alias tool unregistered on dispose')
   // After disposal, a search with no answer reports the provider error, not a network failure.
   try {
     await assert.rejects(

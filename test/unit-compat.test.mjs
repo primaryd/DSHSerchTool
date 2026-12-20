@@ -179,7 +179,8 @@ test('provider registration works with and without fetch capability and tools', 
   try {
     assert.ok(withAll.providers.search)
     assert.ok(withAll.providers.fetch)
-    assert.equal(withAll.tools.length, 0, 'no standalone tool: the provider replaces web_search')
+    assert.equal(withAll.tools.length, 1, 'only the alias-management tool accompanies the providers')
+    assert.equal(withAll.tools[0].name, 'search_alias')
   } finally {
     void withAll.dispose()
   }

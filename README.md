@@ -6,9 +6,9 @@
 
 ## 这是什么
 
-- **能搜索**：中文查询先试 360 手机版（`m.so.com`）；手机版被限流时自动换 360 桌面版（`www.so.com`），两个入口都不可用再换 Bing；英文查询直接走 Bing。拿到结果后整理成「标题 + 链接 + 摘要」，并自动去重、排序、过滤明显跑题的内容。
+- **能搜索**：中文查询先试 360 手机版（`m.so.com`）；手机版被限流时自动换 360 桌面版（`www.so.com`），两个入口都不可用再换 Bing；英文查询直接走 Bing。拿到结果后整理成「标题 + 链接 + 摘要」，并自动去重、排序、过滤明显跑题的内容。R9 起，`Counter-Strike`、`Node.js`、`GPT-4` 这类**连字符/带点专名**会在请求前按别名表自动改写（`Counter-Strike Major` → `CSGO Major`），并在 `content` 里注明。
 - **能抓正文**：给一个网址，它会提取网页正文。优先用纯 HTTP（快、不用启动浏览器）；页面需要浏览器渲染时再启用浏览器。
-- **怎么接入 DSH**：作为 DSH 内置 `web` 服务的 `searchProvider` / `fetchProvider` 运行（provider id：`lightpanda-search`、`lightpanda-article`），**接管官方 `web_search` / `web_fetch`**，不再注册独立工具。`inject` 只声明 `['web']`，不依赖 `tools` 服务；缺少 `tools` 的宿主也能正常启动。
+- **怎么接入 DSH**：作为 DSH 内置 `web` 服务的 `searchProvider` / `fetchProvider` 运行（provider id：`lightpanda-search`、`lightpanda-article`），**接管官方 `web_search` / `web_fetch`**，不再注册独立搜索工具。`inject` 只声明 `['web']`，不依赖 `tools` 服务；有 `tools` 服务时会额外注册一个 `search_alias` 别名管理工具（给模型补充/停用别名用），没有 `tools` 的宿主也能正常启动（此时只有种子别名生效）。
 - **随时可关**：卸载或禁用本插件后，`web` 配置回落到 DSH 默认提供方。与 `dsh-web-search-playwright` **二选一安装**（两个插件都会 patch `web` 配置，同时启用会互相覆盖）。
 
 > **当前真实情况先说清楚**：360 的两个入口是分别限流的——实测 2026-12-20 期间 `m.so.com` 被跳到验证码页，而 `www.so.com` 仍能正常返回结果；3.2.0 起手机版失败会自动改用桌面版并保留分页（`pn=2`），两个入口都失败才回退 Bing。Bing 自身在部分时间窗口也会对某些查询给出跑偏答案（原因和例子见「已知限制」）。插件不会伪造结果，遇到引擎异常会在回复里提示；没有 Playwright 时只用 HTTP，不会因为缺浏览器而拒绝搜索。
@@ -25,6 +25,7 @@
 | --- | --- |
 | **DSH / DeepSeek Harness** | 运行这个插件的宿主应用（也就是你现在用的这个 AI 工具）。 |
 | **插件 / 提供方 / 工具** | 插件 = 装进 DSH 的能力包；提供方 = 把「搜索」或「抓正文」能力接进 DSH 的入口；工具 = AI 可以直接调用的函数（例如 DSH 内置的 `web_search` / `web_fetch`，它们背后调用提供方；本插件不再注册独立工具）。 |
+| **别名（alias，R9）** | 把容易被搜索引擎拆坏的专名换成更稳的写法，例如 `Counter-Strike 2` → `CS2`、`Node.js` → `NodeJS`。来源分两种：插件内置的**种子表**（只读）和模型用 `search_alias` 工具补充的**模型别名**（先 `pending`，经成功验证后转 `active`，反复失败会自动 `disabled`）。 |
 | **引擎（engine）** | 这里指 Bing 和 360 这两个搜索引擎。 |
 | **Lightpanda** | 一个很轻量的「无头浏览器」——没有窗口界面、在后台运行，用来打开网页。插件默认用它。 |
 | **Playwright / Chromium** | 另一套自动化浏览器组合；Chromium 是 Chrome 的开源内核。Lightpanda 不可用时用它保底。 |
@@ -47,7 +48,7 @@
 | **RRF / BM25** | 两种常用的排序算法：RRF 把多路结果的名次综合成一个分数；BM25 按关键词在标题/摘要里出现的频率和稀有程度打分。 |
 | **fixture / 契约测试 / todo / CI** | fixture = 固定的测试数据（如一批查询和标准答案）；契约测试 = 检查接口行为是否符合约定的测试；todo = 已知但还没修的问题，测试里先记一笔（不算失败）；CI = 每次改代码自动跑的测试（GitHub Actions）。 |
 | **HMR** | 热更新：改插件配置后立即重新加载，不用重启 DSH。 |
-| **R2 ~ R8** | 第 2~8 轮迭代（Round）。每轮的详细记录在 `docs/` 里。 |
+| **R2 ~ R9** | 第 2~9 轮迭代（Round）。每轮的详细记录在 `docs/` 里。 |
 
 ## 环境与依赖
 
@@ -57,6 +58,7 @@
 - 可选：[Lightpanda](https://github.com/lightpanda-io/browser) 可执行文件（默认 `/usr/local/bin/lightpanda`，可用 `LIGHTPANDA_BIN`、配置项 `lightpandaBin` 或 `lightpandaCdpUrl` 修改）。只有页面需要浏览器渲染或过验证码时才会用到，没有它也不影响插件注册和大部分搜索。
 - 可选：Playwright + Chromium，作为 Lightpanda 失败/受限时的浏览器保底（通过 `PLAYWRIGHT_MODULE` 或标准 `node_modules` 查找）。**不装 Playwright 也能正常注册、搜索和抓静态页**：缺少它时插件会跳过浏览器路径，并在返回内容/错误码里说明原因（不会再报 `cannot load playwright`）；`PLAYWRIGHT_MODULE` 设为不存在的路径可显式模拟无 Playwright 环境。
 - 缓存文件默认在 `~/.cache/dsh-web-search-lightpanda/pages.db`，可用环境变量 `WEB_SEARCH_CACHE_DB` 换位置。
+- 模型别名库默认在 `~/.local/share/dsh-web-search-lightpanda/aliases.db`（`node:sqlite` 不可用或库损坏时自动退化为进程内存，种子仍生效），可用 `WEB_SEARCH_ALIAS_DB` 换位置。
 
 ## 配置项
 
@@ -88,6 +90,7 @@
 - **360 限速保护**：手机版与桌面版各自独立冷却（默认约 1.2 秒请求间隔、90 秒内最多 3 次、连续被限流从 60 秒起步指数退避）；单 host 被限流不会把整个 360 引擎打入冷却；360 健康时最多翻 2 页（`pn=2`），分页也受 90 秒健康预算约束。
 - **没有 Playwright 也能工作**：HTTP 搜索与静态页抓取不依赖任何浏览器；需要浏览器腿而宿主机没有 Playwright 时，插件会跳过浏览器并用 HTTP 侧的原因返回结果/错误，不再报 `cannot load playwright`。
 - **结果整理**：标准化 → 去重 → 排序（RRF/BM25/质量因素）→ 过滤跑题 → 按需处理年份和 `site:`。
+- **查询别名（R9）**：请求发出前把连字符/带点专名换成更稳的写法，例如 `Counter-Strike Major 2026` → `CSGO Major 2026`、`GPT-4` → `GPT4`、`Vue.js` → `Vue3`；`site:` 等运算符、引号短语、以及 `C++` 这类不能去符号的写法保持原样。已内置 10 条种子规则（`Counter-Strike 2`、`Counter-Strike`、`CS:GO`、`GPT-4o`、`GPT-4`、`Node.js`、`Vue.js`、`Next.js`、`React.js`、`Three.js`）；模型若验证出新的别名，可用 `search_alias` 工具写入（`add/list/disable/enable`，需填 `evidence`，新别名默认 `pending`，健康回答一次转 `active`，连续失败自动停用）。改写后 `content` 会显示「已按别名改写为「…」」。
 - **英文退化重试**：引擎把英文查询「塌缩」成第一个通用词时（比如把 `python asyncio timeout` 当成 `python`），插件会去掉首词重试一次；只有重试结果更贴合原查询时才采用，并在 `content` 里说明改写过、结果是否仍存疑。
 - **`site:` 约束**：如果引擎自己忽略了 `site:`，插件没法真的限定站点；这时会返回完整结果，并在 `content` 里明确提醒「约束没有被满足」，而不是只留 1 条敷衍。
 - **年份查询**：`2026 最新 AI 模型` 这类查询会剥离裸年份，并丢掉「只命中 2026 这个数字、不命中主题」的行（保留至少 2 条时才生效），避免把日历/放假页当成答案。
@@ -128,6 +131,7 @@
 | **R6** | 全新 31 条测试集（8 类句式/领域）+ 现场实测（不改代码） | 前 5 条相关率 **58.71%**、标准站点命中率 **51.61%**；主因是 360 限流 + Bing 当前窗口退化；附改进建议 | [docs/r6-quality-report.md](docs/r6-quality-report.md) |
 | **R7** | 评测口径修正（on-topic 需具体主题词、gold 拆域名/内容、canary、低置信/噪声/延迟）；R7 24 条定向探针集；问句改写、诚实低置信提示、3 条 off-topic 样本、无操作重建保护、英文词条低置信保留 | R7 定向集 on-topic@5 0% → **20.83%**（恢复 5/24）；R6 49.03% → **65.6%**；R4（新口径）89.36% → **91.49%**；噪声 8→4（R4）/6→2（R6）/8→2（R7） | [docs/r7-quality.md](docs/r7-quality.md)、[docs/r7-eval.md](docs/r7-eval.md) |
 | **R8** | 360 双端点容错（手机版限流自动切桌面版，保留 `pn=2` 分页）；改为 provider 模式替换内置 `web_search`/`web_fetch`（不再独立 Tool，修复 `tools` inject 启动错误）；Playwright 可选化（无 Playwright 也能纯 HTTP 搜索/抓静态页）；契约与无 Playwright 回归测试 | 同窗口对比旧插件：「历年CS Major冠军」**3 条 → 8 条**；全量测试 **389 条 / 369 通过 / 0 失败 / 20 todo**；`PLAYWRIGHT_MODULE=/nonexistent` 下同样 369 通过；profile 已切到本插件 | [docs/r8-quality.md](docs/r8-quality.md) |
+| **R9** | 把 `web-search-craft` skill 的「连字符/带点专名」别名规则内化：10 条种子别名自动改写；`search_alias` 工具让模型补充/停用别名（`pending→active→disabled` 生命周期、校验与频控）；SQLite/内存回退；`site:`/运算符安全；README/测试同步 | 同窗口 Bing 直连：`Counter-Strike Major 历届冠军` 词典页 → `CSGO Major 历届冠军` 官方/百科页；`Counter-Strike Major winners` 同样救回；`Node.js 安装` 无回归；全量测试 **394 条 / 374 通过 / 0 失败 / 20 todo** | [docs/r9-aliases.md](docs/r9-aliases.md) |
 
 > R4/R5 的 47 条集和 R6 的 31 条集**不是同一套题**，而且 Bing 在不同时间窗口的表现差别很大，所以 92%/94% 和 58.7% 不能直接当成「代码变差了」来比较。
 > R7 起口径更严（on-topic 必须命中具体主题词，gold 域名本身不算 on-topic），R4/R6 的旧数字不能与新口径直接比：
@@ -144,10 +148,11 @@
 - **整条回答跑题**：R7 起当过滤后一条 on-topic 都不剩时，返回引擎头部 3 条样本并附低置信提示（`（引擎可能未命中查询关键词，结果仅供参考，请谨慎参考）`），不再把整表伪装成答案；但 `site:` 被忽略、多锚点只中一个等场景仍可能返回偏题结果，只是会明确提示。
 - **`site:` 约束**：引擎忽略 `site:` 时客户端无法强制，R5 起不再把 8 条塌缩成 1 条，而是返回完整结果并明确提示约束未满足；R7 增加低置信提示，但没有真正恢复站点约束，因此 `site:` 类查询的标准站点命中率仍偏低（见 [docs/r7-eval.md](docs/r7-eval.md) §5.2）。
 - **真实网络/浏览器测试不进 CI**：`scripts/bench.mjs`、`scripts/live-probes.mjs`、`test/live-probe.mjs` 需要外网和 Lightpanda，保持手动执行。
+- **别名只解决「专名被拆词」**：只对含 `-` / `.` / `:` 的专名生效；中文别名、纯缩写（`AI`/`CS`）、不能改符号的写法（`C++`）不处理。它不能解决「词太多/太宽」的问题：`CSGO Major winners` 仍可能返回官网首页而不是历届冠军列表，`历届/历届冠军` 类噪音词仍需 agent 按 `web-search-craft` 的铁律二处理。种子表固定只读，模型别名按成功/失败计数自动停用；`search_alias` 工具和新的种子表都需要 DSH 重新加载插件（或重启）后才会生效。
 
 ## 测试与基准
 
-测试套件完全离线：`fetch`、DNS 和浏览器都通过「接缝」打桩，不需要外网、Lightpanda 或 Playwright。当前 Node 24 下：**389 条测试 / 369 通过 / 0 失败 / 20 todo**（todo 是已知未修问题的标记，不算失败）；把 Playwright 显式指向不存在路径跑全量也是 **369 通过 / 0 失败**。
+测试套件完全离线：`fetch`、DNS 和浏览器都通过「接缝」打桩，不需要外网、Lightpanda 或 Playwright。当前 Node 24 下：**394 条测试 / 374 通过 / 0 失败 / 20 todo**（todo 是已知未修问题的标记，不算失败）；把 Playwright 显式指向不存在路径跑全量也是 **374 通过 / 0 失败**。
 
 ```sh
 # 离线全量测试（当前约 19 秒）
@@ -200,3 +205,4 @@ node scripts/r7-eval.mjs --fixture test/fixtures/quality-queries-r7.mjs --out /t
 | [docs/r7-eval-baseline-r4.json](docs/r7-eval-baseline-r4.json) / [r6](docs/r7-eval-baseline-r6.json) / [r7](docs/r7-eval-baseline-r7.json) | 新口径基线逐条数据 |
 | [docs/r7-eval-post-r4.json](docs/r7-eval-post-r4.json) / [r6](docs/r7-eval-post-r6.json) / [r7](docs/r7-eval-post-r7.json) | R7 实现后同窗口 A/B 逐条数据 |
 | [docs/r8-quality.md](docs/r8-quality.md) | R8 360 双端点容错、Playwright 可选化、provider 模式替换内置 `web_search` 与实测对比 |
+| [docs/r9-aliases.md](docs/r9-aliases.md) | R9 专名别名内化：种子表、`search_alias` 工具、生命周期与同窗口实测 |
