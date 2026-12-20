@@ -2,130 +2,185 @@
 
 [![CI](https://github.com/primaryd/DSHSerchTool/actions/workflows/ci.yml/badge.svg)](https://github.com/primaryd/DSHSerchTool/actions/workflows/ci.yml)
 
-独立的 DSH 本地联网搜索插件，默认使用 [Lightpanda](https://github.com/lightpanda-io/browser)（失败时回落 Playwright Chromium）。
+> 给 **DSH（DeepSeek Harness）** 用的本地联网搜索插件：不用申请搜索引擎 API Key，直接在本机搜网页、抓网页正文。搜索和抓正文优先走纯 HTTP（快、不启浏览器），需要时才启用轻量的 [Lightpanda](https://github.com/lightpanda-io/browser) 浏览器，失败时用 Playwright Chromium 保底。
 
-## 安全可关闭
+## 这是什么
 
-- 不覆盖 DSH 官方 `web` 配置，不强制替换 `web_search` / `web_fetch`。
-- 启用后仅注册两个可选提供方：`lightpanda-search`（搜索）与 `lightpanda-article`（正文抓取），以及独立工具 `lightpanda_search`。
-- 关闭插件后，这些提供方与工具立即注销；DSH 官方搜索保持原样。
+- **能搜索**：中文查询先试 360（手机版），被限流或失败就自动换 Bing；英文查询直接走 Bing。拿到结果后整理成「标题 + 链接 + 摘要」，并自动去重、排序、过滤明显跑题的内容。
+- **能抓正文**：给一个网址，它会提取网页正文。优先用纯 HTTP（快、不用启动浏览器）；页面需要浏览器渲染时再启用浏览器。
+- **怎么接入 DSH**：启用后只注册两个可选提供方——`lightpanda-search`（搜索）和 `lightpanda-article`（抓正文），外加一个独立工具 `lightpanda_search`。
+- **随时可关**：不改 DSH 官方的 `web` 配置，不强制替换官方 `web_search` / `web_fetch`。关掉插件后，这些提供方和工具立即注销，DSH 官方搜索保持原样。
 
-## 使用
+> **当前真实情况先说清楚**：360 搜索最近一直被限流（会跳到验证码页），插件会自动回退到 Bing，所以最近的实测基本都是 Bing 在干活；Bing 自己在这段时间也会对部分查询给出跑偏的答案（原因和例子见「已知限制」）。插件不会伪造结果，遇到引擎异常会在回复里提示。
 
-1. 在「设置 → 网页搜索与获取设置」中把搜索提供方选为 `Lightpanda local search (Bing / 360)`（id: `lightpanda-search`），或在 agent 中直接调用 `lightpanda_search` 工具。
-2. 需要本地抓取正文时可选择 `Lightpanda article text`（id: `lightpanda-article`）。
+## 快速上手
 
-## 依赖
+1. 打开 DSH 的「设置 → 网页搜索与获取设置」，把搜索提供方选成 **Lightpanda local search (Bing / 360)**（内部 id：`lightpanda-search`）。
+2. 需要抓取正文时，抓取提供方选 **Lightpanda article text**（内部 id：`lightpanda-article`）。
+3. 也可以直接让 AI 调用工具 `lightpanda_search`（和普通搜索一样用）。
 
-搜索与抓取正文**优先走纯 HTTP**（只需宿主自带 `fetch`，Node 18+），不需要浏览器可执行文件。下面两项仅在页面需要 JS 渲染 / 过验证码时才会用到，缺失不会影响提供方注册与大部分搜索：
+## 先认识几个词（术语表）
 
-- Node.js **20+**（`package.json` 声明 `engines.node >= 20`；无额外 npm 依赖）。缓存持久化用内置 `node:sqlite`，自 **Node 22.5** 起可用；更早的运行时自动降级为进程内缓存，功能不受影响
-- [Lightpanda](https://github.com/lightpanda-io/browser) 可执行文件（默认 `/usr/local/bin/lightpanda`，可通过 `LIGHTPANDA_BIN`、插件配置 `lightpandaBin` 或 `lightpandaCdpUrl` 修改）
-- 可选：Playwright + Chromium，作为 Lightpanda 失败/受限时的保底引擎（通过 `PLAYWRIGHT_MODULE` 或标准 node_modules 解析）
+| 词 / 缩写 | 通俗解释 |
+| --- | --- |
+| **DSH / DeepSeek Harness** | 运行这个插件的宿主应用（也就是你现在用的这个 AI 工具）。 |
+| **插件 / 提供方 / 工具** | 插件 = 装进 DSH 的能力包；提供方 = 把「搜索」或「抓正文」能力接进 DSH 的入口；工具 = AI 可以直接调用的函数（`lightpanda_search`）。 |
+| **引擎（engine）** | 这里指 Bing 和 360 这两个搜索引擎。 |
+| **Lightpanda** | 一个很轻量的「无头浏览器」——没有窗口界面、在后台运行，用来打开网页。插件默认用它。 |
+| **Playwright / Chromium** | 另一套自动化浏览器组合；Chromium 是 Chrome 的开源内核。Lightpanda 不可用时用它保底。 |
+| **CDP** | Chrome DevTools Protocol，浏览器对外提供的控制接口；插件通过它指挥 Lightpanda 打开页面。 |
+| **360 手机版 / 桌面版** | 360 搜索的两个入口：手机版是 `m.so.com`，桌面版是 `www.so.com`。桌面版在受限网络里更容易被跳到验证码，所以插件用手机版。 |
+| **限流 / 验证码（captcha）** | 搜索引擎觉得你请求太频繁，就把你重定向到验证码页面（例如 360 的 `302` 跳到 `qcaptcha.so.com`）。插件识别到后会停下来冷却，或改用 Bing。 |
+| **302** | HTTP 重定向状态码，意思是「你去另一个地址」。360 限流时就会 302 跳到验证码页。 |
+| **回退 / 降级（fallback）** | 首选方案不行时自动改用备用方案，例如 360 → Bing、Lightpanda → Chromium。 |
+| **解析 / 抽取** | 从搜索引擎结果页或网页的 HTML 里，把标题、链接、摘要、正文这些有用内容挑出来。 |
+| **缓存 / TTL / LRU** | 缓存 = 把抓过的页面存一份，下次直接用；TTL = 缓存多久算过期（页面缓存是 8 分钟）；LRU = 缓存满了先删「最久没被用过」的。 |
+| **单飞（single-flight）** | 同一时刻有多个相同请求时，只真正发一次，其他请求等这一次的结果，避免重复抓取。 |
+| **条件请求（ETag / Last-Modified / 304）** | 再次抓同一篇文章时，先问服务器「内容变了吗」；没变就返回 `304`，插件直接复用本地缓存，不重新下载。 |
+| **SSRF / 私有网段** | SSRF = 被诱导去访问不该访问的地址（如内网、本机）。插件只允许公网 `http(s)` 地址，并拦截内网、回环等地址。 |
+| **`site:` / `filetype:`** | 搜索语法：`site:github.com xxx` 表示只在某网站内搜；`filetype:pdf xxx` 表示限定文件类型。 |
+| **跑题 / 闸门（gate）** | 「闸门」是一组过滤规则，用来拦掉和查询主题明显无关的结果、纯词条/歌曲页、只命中日期不命中主题的年份页等。 |
+| **on-topic@5** | 前 5 条结果里，和查询主题相关的占比（越高越好）。 |
+| **goldHit@3** | 前 3 条里有没有命中「标准答案网站」（gold = 预先标好的目标站点），命中比例越高越好。 |
+| **NDCG@5** | 一种排序质量打分（0~1，越接近 1 越好），会考虑「该排在前面的是不是真的排在前面」。 |
+| **precision / recall** | 精确率 = 返回的结果里有多少是对的；召回率 = 该找到的结果找到了多少。 |
+| **RRF / BM25** | 两种常用的排序算法：RRF 把多路结果的名次综合成一个分数；BM25 按关键词在标题/摘要里出现的频率和稀有程度打分。 |
+| **fixture / 契约测试 / todo / CI** | fixture = 固定的测试数据（如一批查询和标准答案）；契约测试 = 检查接口行为是否符合约定的测试；todo = 已知但还没修的问题，测试里先记一笔（不算失败）；CI = 每次改代码自动跑的测试（GitHub Actions）。 |
+| **HMR** | 热更新：改插件配置后立即重新加载，不用重启 DSH。 |
+| **R2 / R3 / R4 / R5 / R6** | 第 2~6 轮迭代（Round）。每轮的详细记录在 `docs/` 里。 |
 
-## 配置
+## 环境与依赖
 
-在 bundle 的 `cordis.patch.yml` 中可调整：`browserEngine`、`lightpandaCdpUrl`、`lightpandaBin`、`lightpandaAutoStart`、`lightpandaFailThreshold`、`lightpandaCooldownMs`、`timeoutMs`、`fetchTimeoutMs`、`maxConcurrency`、`idleMs`。
+- **Node.js 20+**（`package.json` 里声明 `engines.node >= 20`），不需要安装任何额外的 npm 包。
+- 搜索和抓正文**默认走纯 HTTP**，只用 Node 自带的 `fetch`，不需要浏览器。
+- 缓存：Node 22.5+ 使用内置的 `node:sqlite` 把缓存写到磁盘；更早的 Node 会自动改用内存缓存，功能不受影响。
+- 可选：[Lightpanda](https://github.com/lightpanda-io/browser) 可执行文件（默认 `/usr/local/bin/lightpanda`，可用 `LIGHTPANDA_BIN`、配置项 `lightpandaBin` 或 `lightpandaCdpUrl` 修改）。只有页面需要浏览器渲染或过验证码时才会用到，没有它也不影响插件注册和大部分搜索。
+- 可选：Playwright + Chromium，作为 Lightpanda 失败/受限时的保底引擎（通过 `PLAYWRIGHT_MODULE` 或标准 `node_modules` 查找）。
+- 缓存文件默认在 `~/.cache/dsh-web-search-lightpanda/pages.db`，可用环境变量 `WEB_SEARCH_CACHE_DB` 换位置。
 
-所有配置在每次 `apply()`（含 HMR 重载）时从零重新推导，非法值会被夹到安全区间，旧的 CDP 地址 / 冷却状态不会残留：
+## 配置项
 
-| 配置 | 默认值 | 有效范围 / 说明 |
+在插件的 `cordis.patch.yml` 里可以调整下面这些配置；填错会自动夹回安全范围，每次加载或热更新都会重新校验，旧的连接地址和冷却状态不会残留。
+
+| 配置 | 默认值 | 说明 |
 | --- | --- | --- |
-| `browserEngine` | `lightpanda` | `lightpanda` 或 `chromium`，其它值回落到 `lightpanda` |
-| `lightpandaCdpUrl` | `http://127.0.0.1:9222/` | 仅接受带端口的 http(s) URL |
-| `lightpandaPort` | — | 1–65535，用于从端口构造 CDP 地址 |
-| `lightpandaBin` | `LIGHTPANDA_BIN` 或 `/usr/local/bin/lightpanda` | 非空字符串 |
-| `lightpandaAutoStart` | `true` | 端点未监听时自动拉起 serve |
-| `lightpandaFailThreshold` | `3` | 1–100，连续失败多少次后降级到 Chromium |
-| `lightpandaCooldownMs` | `600000` | 0–3600000，降级后多久重试 Lightpanda |
-| `timeoutMs` | 插件默认 | 1000–120000，单次搜索总预算 |
-| `fetchTimeoutMs` | 插件默认 | 1000–120000，单次正文抓取预算 |
-| `maxConcurrency` | 插件默认 | 1–16，并发搜索上限 |
-| `idleMs` | 插件默认 | 0–3600000，空闲多久关闭浏览器 |
+| `browserEngine` | `lightpanda` | 浏览器保底用哪个：`lightpanda` 或 `chromium`；其他值按 `lightpanda` 处理。 |
+| `lightpandaCdpUrl` | `http://127.0.0.1:9222/` | Lightpanda 的控制地址，只接受带端口的 `http(s)` 地址。 |
+| `lightpandaPort` | 未设置 | 1–65535；不想写完整地址时，可用端口自动拼出 CDP 地址。 |
+| `lightpandaBin` | `LIGHTPANDA_BIN` 或 `/usr/local/bin/lightpanda` | Lightpanda 可执行文件路径。 |
+| `lightpandaAutoStart` | `true` | 检测到 Lightpanda 没在运行时，自动把它拉起来。 |
+| `lightpandaFailThreshold` | `3` | 连续失败多少次后改用 Chromium（1–100）。 |
+| `lightpandaCooldownMs` | `600000`（10 分钟） | 降级后等多久再重试 Lightpanda（0–3600000 毫秒）。 |
+| `timeoutMs` | `30000` | 一次搜索最多等多久（1000–120000 毫秒）。 |
+| `fetchTimeoutMs` | `30000` | 一次抓正文最多等多久（1000–120000 毫秒）。 |
+| `maxConcurrency` | `4` | 最多同时跑几个搜索（1–16）。 |
+| `idleMs` | `300000`（5 分钟） | 浏览器空闲多久后自动关闭（0–3600000 毫秒）。 |
 
-单次请求的 `maxResults`（搜索提供方与 `lightpanda_search` 工具）会夹到 1–20，默认 8；超出会截断并标记 `truncated: true`，返回来源仅包含 `url`、`title`、`snippet`、`summary`、`publishedAt` 字段。
+- 单次搜索的 `maxResults` 会被限制在 1–20，默认 8；超出会截断并标记 `truncated: true`。
+- 返回的来源字段只有 `url`、`title`、`snippet`、`summary`、`publishedAt` 这几个；另外结果顶部可能带 `truncated` 标记。
+- Lightpanda 和 Chromium 各自独立管理：一个失败不会误关另一个正在工作的浏览器。
 
-两个引擎（Lightpanda 的 CDP 连接与 Playwright Chromium）各自持有独立的浏览器句柄与启动 Promise，互不覆盖；连续失败降级时只丢弃 Lightpanda 连接，不会误关正在工作的 Chromium。
+## 搜索和抓正文是怎么工作的
 
-缓存默认位于 `~/.cache/dsh-web-search-lightpanda/pages.db`，可用 `WEB_SEARCH_CACHE_DB` 覆盖。
+### 搜索
 
-## 行为契约（2026-12-19 迭代后）
+- **先试 360，再换 Bing**：中文查询先走 360 手机版；360 被限流或失败时自动改用 Bing。英文查询直接走 Bing。
+- **360 限速保护**：请求间隔约 1.2 秒；90 秒内最多发 3 次；连续失败后从 60 秒开始逐步拉长冷却时间；360 健康时最多翻 2 页。
+- **结果整理**：标准化 → 去重 → 排序（RRF/BM25/质量因素）→ 过滤跑题 → 按需处理年份和 `site:`。
+- **英文退化重试**：引擎把英文查询「塌缩」成第一个通用词时（比如把 `python asyncio timeout` 当成 `python`），插件会去掉首词重试一次；只有重试结果更贴合原查询时才采用，并在 `content` 里说明改写过、结果是否仍存疑。
+- **`site:` 约束**：如果引擎自己忽略了 `site:`，插件没法真的限定站点；这时会返回完整结果，并在 `content` 里明确提醒「约束没有被满足」，而不是只留 1 条敷衍。
+- **年份查询**：`2026 最新 AI 模型` 这类查询会剥离裸年份，并丢掉「只命中 2026 这个数字、不命中主题」的行（保留至少 2 条时才生效），避免把日历/放假页当成答案。
+- **不伪造结果**：遇到引擎整体异常（360 被限流、英文答案明显退化等）会在 `content` 里提示；空查询会报错 `WEB_INVALID_QUERY`。
 
-- **搜索**：`maxResults` 夹到 1–20（默认 8，负数夹到 1，`NaN` 回落默认）；结果统一为 `url/title/snippet/summary/publishedAt`，带 `truncated`；空查询抛 `WEB_INVALID_QUERY`。
-- **抓取**：仅允许 http(s)、拒绝内嵌凭据与私有/回环/保留网段；重定向逐跳校验，最多 5 跳；HTTP 4xx/5xx 直接作为结果返回（不再升级浏览器）；成功结果带 `finalUrl` 与 `truncated`；响应有内容类型白名单、字符集探测、`Content-Length` 与流式字节上限、拦截页识别。
-- **错误码**：`WEB_SEARCH_TIMEOUT` / `WEB_SEARCH_CANCELLED`（调用方取消统一用该码）/ `WEB_SEARCH_BLOCKED` / `WEB_SEARCH_FAILED`、`WEB_FETCH_TIMEOUT` / `WEB_FETCH_BLOCKED` / `WEB_FETCH_TOO_LARGE` / `WEB_FETCH_FAILED`、`WEB_INVALID_QUERY` / `WEB_INVALID_URL`。Playwright 原始错误文本不再直接外泄。
-- **兼容**：`available()` 只依赖宿主 `fetch`，不要求浏览器二进制存在；搜索与抓取提供方可用性相互独立；`apply()` 每次（含 HMR）重置配置并按范围夹取；`dispose()` 幂等。
-- **缓存与并发**：页面/正文抓取同 key 单飞合并；页面缓存 TTL 8 分钟；正文缓存支持 ETag/Last-Modified 条件请求与 304 复用；LRU 上限淘汰；SQLite 写入合并并摊销清理；缓存库路径可用 `WEB_SEARCH_CACHE_DB` 指定。
+### 抓正文
 
-## Round-3 已上线能力（2026-12-19）
+- 只允许 `http` / `https` 链接；拒绝带用户名密码的地址；拒绝内网、本机、回环、保留网段；重定向每一跳都检查，最多 5 次。
+- 优先直接 HTTP 抓取（快）；只有正文太少或页面像需要 JS 渲染时，才升级到浏览器。
+- 4xx / 5xx（内容类型受支持时）会作为「结果」返回（带状态码），不抛错、也不再启动浏览器；不支持的内容类型会报 `WEB_FETCH_FAILED`。
+- 成功的结果带 `finalUrl`（重定向后的最终地址）和 `truncated`（内容是否被截断）。
+- 响应有内容类型白名单、字符集探测、`Content-Length` 和流式大小上限，并会识别拦截页；Playwright 的原始报错不会直接泄露给用户。
+- **缓存与并发**：页面缓存 8 分钟；正文支持条件请求和 304 复用；LRU 淘汰；相同请求单飞合并；SQLite 写入合并并定期清理。缓存库路径可用 `WEB_SEARCH_CACHE_DB` 指定。
 
-- **排名调优**：乘法相关性混合 + 低质域名因子 + 年份粒度时效；离线评测 NDCG@5 **0.9205 → 0.9313**，top-3 precision **0.8542 → 0.8750**，top5 重复 0，low-value top3 3→2，`tree-algo` 0.7204→0.8226、`title-lookup` 0.9299→1.0000，其余查询无回退。见 [docs/r3-rank-tuning.md](docs/r3-rank-tuning.md)。
-- **相关性闸门**：`site:` / `filetype:` 操作符不再充当主题词；`site:` 主机约束在 `filterOffTopicResults` 中强制；`《…》` 内整段命中不算主题（`电影《天气预报》`）；非年份查询接入通用 on-topic 兜底（保留 ≥2 条，否则恢复原列表）；`isWordLookup` 覆盖词典/歌曲/百科词条线索。闸门探针 precision **0.9444 → 1.0000**、recall 1.000、误杀 0。见 [docs/r3-gate.md](docs/r3-gate.md)。
-- **英文引擎退化检测**：`detectEnglishDegradation` 识别 Bing 对英文查询的退化答案（8/8 实测），退化时在 `content` 中给出明确警告并保留原始片段证据；不伪造结果、不换用不可用引擎。360 移动端分页 `pn=2` 仍未验证，`SO_PAGING_ENABLED` 保持 `false`。见 [docs/r3-engine.md](docs/r3-engine.md)。
-- **抓取**：HTTP connect 阶段对 `ECONNRESET/ETIMEDOUT/EPIPE/EAI_AGAIN/SOCKET/UND_ERR_CONNECT_TIMEOUT` 做受限重试 1 次（最多 2 次尝试，不影响 4xx 与已映射错误）；新增 17 条离线测试。12 站点真实探针前后状态/正文一致（重试未触发，无实测收益声索）。见 [docs/r3-extraction.md](docs/r3-extraction.md)。
-- **兼容与 CI**：GitHub Actions（Node 20/22/24 matrix）、`npm run test:ci` / `test:offline`（`unshare -n` 无网复跑）/ `bench:offline`；离线套件 **306 tests / 286 pass / 0 fail / 20 todo**（Node 24/22；Node 20 为 283 pass + 3 skipped）。见 [docs/r3-qa.md](docs/r3-qa.md)。
-- **未采纳**：混合中英 how-to 查询改写（`如何用 Python 实现决策树` → `Python 决策树 教程`）实测 Bing 分词仍不可用（`Python` 归到通用教程、`决策树` 归到管理学术语），分支 `r3/query-rewrite` 不合并，记录于 [docs/r3-query-rewrite.md](docs/r3-query-rewrite.md)。
-- 总览与真实实测表见 [docs/r3-report.md](docs/r3-report.md)。
+### 错误码
 
-## Round-4 与 R5 已上线能力（2026-12-20）
+| 错误码 | 含义 |
+| --- | --- |
+| `WEB_SEARCH_TIMEOUT` | 搜索超时。 |
+| `WEB_SEARCH_CANCELLED` | 调用方取消了搜索。 |
+| `WEB_SEARCH_BLOCKED` | 被搜索引擎拦截/限流（例如跳到验证码页）。 |
+| `WEB_SEARCH_FAILED` | 其他搜索失败。 |
+| `WEB_FETCH_TIMEOUT` | 抓正文超时。 |
+| `WEB_FETCH_BLOCKED` | 目标站点拦截了抓取。 |
+| `WEB_FETCH_TOO_LARGE` | 页面内容超过大小上限。 |
+| `WEB_FETCH_FAILED` | 其他抓取失败（网络、内容类型等）。 |
+| `WEB_INVALID_QUERY` | 查询为空或非法。 |
+| `WEB_INVALID_URL` | 网址非法，或指向内网/本机等不允许的地址。 |
 
-- **搜索质量评测集（R4）**：新增 47 条、12 分类的中英查询 fixture（`test/fixtures/quality-queries-r4.mjs`）、任意模块可跑的 live 评测脚本 `scripts/quality-eval-r4.mjs`、34 条离线评分单测与基线（`docs/r4-eval-baseline.json`）。基线（360 被限流、80.85% 回退 Bing）：on-topic@5 92.34%、goldHit@3 70.21%、unique hosts 4.94、0 错误。见 [docs/r4-eval-suite.md](docs/r4-eval-suite.md)。
-- **360 健康窗口调度（R4）**：`SO_PAGES=2` 按健康预算分页、1.2s 请求间隔、90s 内最多 3 次、`302→qcaptcha` 首跳识别、60s 起步指数退避；tight deadline 不再发起共享请求。360 被限流时同一查询 1570ms→1272ms；健康时分页收益由离线状态机测试固化（当前环境 360 仍被限流，无法 live A/B）。见 [docs/r4-quality.md](docs/r4-quality.md)。
-- **英文退化重试（R5）**：引擎把英文查询塌缩到首个通用词时，去掉首词重试一次，仅在重试结果命中更多原查询内容词时采用；`python asyncio timeout` on-topic@5 0.2→1.0、gold false→true。`content` 标明改写与是否仍存疑。见 [docs/r5-quality.md](docs/r5-quality.md)。
-- **`site:` 约束松弛（R5）**：引擎忽略 `site:` 且命中的站点行 <2 时不再塌缩为 1 条，改为返回完整结果并在 `content` 提示约束未被满足（`site:csdn.net Rust 所有权` 1→8、`site:github.com tokio spawn` 1→7）。
-- **中文单字连接词（R5）**：`和`/`与` 等单字不再作为主题证据，避免 `Python 和 Java 区别` 被 gate 削成 1 条；兼带 `cmp-python-java` n 2→8。
-- **R5 47 条 live 评测**（360 全程限流、全部 Bing）：on-topic@5 92.34%→**94.04%**、goldHit@3 70.21%（持平）、unique hosts 4.94→5.36、topic 覆盖 58.84%→61.86%、0 错误；离线套件 **360 tests / 340 pass / 0 fail / 20 todo**。
+## 各轮迭代做了什么
 
-## Round-6 全新测试集与现场评测（2026-12-20）
+| 轮次 | 主要改动 | 效果（简版） | 详细记录 |
+| --- | --- | --- | --- |
+| **R2** | 360 手机版入口、年份查询处理、排名融合、相关性过滤、缓存/并发/安全加固、抓取增强、测试与基准 | 离线排序 NDCG@5 0.9122 → 0.9205 | [docs/r2-quality-report.md](docs/r2-quality-report.md) |
+| **R3** | 排名调优、相关性闸门增强、英文退化警告、抓取连接重试、CI 与离线测试 | NDCG@5 0.9205 → 0.9313；top3 精确率 0.8542 → 0.8750；闸门精确率 0.9444 → 1.0000 | [docs/r3-report.md](docs/r3-report.md) |
+| **R4** | 47 条质量评测集；360 健康窗口调度与分页、限流快速失败 | 47 条基线：前 5 条相关率 92.34%、标准站点命中率 70.21%；360 被限流时同一查询 1570ms → 1272ms | [docs/r4-eval-suite.md](docs/r4-eval-suite.md)、[docs/r4-quality.md](docs/r4-quality.md) |
+| **R5** | 英文去首词重试、`site:` 约束松弛、中文单字连接词不再当主题 | 47 条集：前 5 条相关率 92.34% → **94.04%**；标准站点命中率 70.21%（持平）；独立站点数 4.94 → 5.36 | [docs/r5-quality.md](docs/r5-quality.md) |
+| **R6** | 全新 31 条测试集（8 类句式/领域）+ 现场实测（不改代码） | 前 5 条相关率 **58.71%**、标准站点命中率 **51.61%**；主因是 360 限流 + Bing 当前窗口退化；附改进建议 | [docs/r6-quality-report.md](docs/r6-quality-report.md) |
 
-- **R6 独立测试集**：31 条全新查询（与 R4 零重叠），覆盖 8 类句式/领域：why/what 解释、how-to/排障/预约/安装、对比、时效数据、生活服务、`site:`、英文、中英混合代码。`test/fixtures/quality-queries-r6.mjs` + 任意模块可跑的 `scripts/r6-fresh-eval.mjs`（冷缓存、4s 间隔、JSON 输出）+ 5 条 fixture 契约单测；产物 `docs/r6-eval.json`、`docs/r6-eval.log`、`docs/r6-quality-report.md`。
-- **实测（2026-12-20T06:33–06:35Z）**：31 条 0 错误、时延中位 315 ms；360 全程 302 限流 → 31/31 走 Bing。on-topic@5 **58.7%**、goldHit@3 **51.6%**（R4 47 条集为 92.34%/70.21%）。直连探针确认主因是当前窗口 Bing CN 对大量查询返回“首词坍缩/通用词/无关投毒”（`用FastAPI…`→“用”字典页、`C罗…`→C 语言教程、`2026年世界杯…`→日历/歌单、`how does mRNA…`→“急性”词典页），360 仍被限流；插件现有退化提示能触发，但中文/混合的“按词合并”常退化成整句重查，恢复有限。
-- **改进建议**（见报告 §5）：中文/混合锚点前置重试（直连已证 `为什么高铁没有安全带`→`高铁为什么没有安全带`、`上海迪士尼门票怎么买`→`上海迪士尼门票` 有效）、英文跨索引重试、低质/词典结果降权、对比类多锚点、`site:` 无命中处理与 360/第二引擎恢复。本轮未改 `index.js`；离线套件 **365 tests / 345 pass / 0 fail / 20 todo**。
+> R4/R5 的 47 条集和 R6 的 31 条集**不是同一套题**，而且 Bing 在不同时间窗口的表现差别很大，所以 92%/94% 和 58.7% 不能直接当成「代码变差了」来比较。
 
-## Round-2 已上线能力
+## 已知限制
 
-- **360 移动端入口**：中文查询主用 `m.so.com/s`（桌面 `www.so.com` 在受限网络会被 302 到验证码页）。解析 `data-pcurl` 卡片（`h3.res-title`、`p.g-main`），桌面 `res-list` 保留兼容。移动端单页（`SO_PAGING_ENABLED = false`）。
-- **年份查询处理**：`stripTimeTerms` 剥离裸年份，`filterYearOnlyResults` 丢弃「只命中日期、不命中主题词」的行（保留 ≥2 条时生效）——`2026 最新 AI 模型` 实测 8 条 → 5 条且全部为 AI 榜单。
-- **排名融合**：`fuseByRrf`（RRF）+ `bm25Scores` + `rerank` + `selectDiverse`；离线评测 NDCG@5 0.9205（基线 0.9122）。
-- **相关性闸门**：`wholeRuns` / `onTopicSource` / `keepRelevant` / `isWordLookupQuery`。
-
-评测与实测数据见 [docs/r2-quality-report.md](docs/r2-quality-report.md)、[docs/r3-report.md](docs/r3-report.md)、[docs/r4-eval-suite.md](docs/r4-eval-suite.md)、[docs/r4-quality.md](docs/r4-quality.md)、[docs/r5-quality.md](docs/r5-quality.md)、[docs/r6-quality-report.md](docs/r6-quality-report.md)；CI/测试矩阵与 todo 结论见 [docs/r3-qa.md](docs/r3-qa.md)。
-
-### 已知限制
-
-- **360 限流**：受限网络下 `www.so.com` 返回 302 → `qcaptcha.so.com`，插件判定 `WEB_SEARCH_BLOCKED` 并回退 Bing，不会伪造结果；R4 起由健康窗口调度（90s 内最多 3 次、60s 起步退避）减少无效探测，R4 合并时同一查询 1570ms→1272ms；本环境截至 R5 验证时仍被限流，健康窗分页（`pn=2`）的实际收益尚无 live A/B。
-- **混合查询**：`如何用 Python 实现决策树` 这类句首为虚词的查询，Bing 仍会把「如何」当主题，返回词典/歌曲页（R5 的英文重试不覆盖）；360 健康时可正常回答，但本环境 360 被限流；R3 的改写实验（`A B 教程`）经实测在 Bing 上同样不可用，未合并（见 [docs/r3-query-rewrite.md](docs/r3-query-rewrite.md) 与 [docs/r5-quality.md](docs/r5-quality.md) §3）。
-- **英文查询**：R3 做退化检测与警告，R5 对 `specificity-collapse` 增加“去掉首个通用词重试一次”，实测 `python asyncio timeout`、`react useEffect cleanup function` 明显改善；词条/单字查询（`word-lookup`）与重试后仍不达标的查询（如 `rust borrow checker lifetime`）保留警告，本环境无第二可用引擎。
-- **整条回答 off-topic**：`filterOffTopicResults` 在保留 <2 条时恢复原列表（避免清空回答），因此极少数整条 off-topic 的查询仍会返回原结果；这是产品取舍，见 [docs/r3-gate.md](docs/r3-gate.md) §6。
-- **`site:` 约束**：引擎忽略 `site:` 时客户端无法强制，R5 起不再把 8 条塌缩成 1 条，而是返回完整结果并在 `content` 明确提示约束未满足（`operator-site` 的 goldHit@3 仍偏低，见 [docs/r5-quality.md](docs/r5-quality.md) §3）。
-- **非年份查询**：R3 起接入通用 `filterOffTopicResults`，但保留「≥2 条」防空保护（见上条）；`site:` 主机约束与 `《…》` 整段保护在该过滤器中生效。
-- **4xx/5xx 语义**：README 契约写「作为结果返回」，而 `test/qa-contract.test.mjs:242` 的 todo 记录实际为抛出 `WEB_FETCH_FAILED`，二者待统一（见 [docs/r3-qa.md](docs/r3-qa.md) §3）。
-- **未纳入 CI**：真实网络/浏览器路径（`scripts/bench.mjs`、`scripts/live-probes.mjs`、`test/live-probe.mjs`）需外网 + Lightpanda，保持手动执行。
+- **360 被限流**：受限网络下 `www.so.com` 会返回 302 跳到 `qcaptcha.so.com`，插件判定被拦截后回退 Bing，不会伪造结果。R4 起用健康窗口调度（90 秒内最多 3 次、60 秒起步退避）减少无效探测；截至 R5/R6 验证时 360 仍被限流，所以健康时的分页收益（`pn=2`）还没有真实 A/B 数据。
+- **混合查询**：`如何用 Python 实现决策树` 这类句首是虚词的查询，Bing 会把「如何」当成主题，返回词典/歌曲页（R5 的英文重试不覆盖）；360 健康时能正常回答，但当前环境 360 被限流。R3 试过改写查询，实测 Bing 上同样不可用，未合并（见 [docs/r3-query-rewrite.md](docs/r3-query-rewrite.md)）。
+- **英文查询**：R3 做退化检测与警告；R5 增加「去掉首个通用词重试一次」，对 `python asyncio timeout`、`react useEffect cleanup function` 有明显改善。词条/单字查询（如查单词）和重试后仍不达标的查询（如 `rust borrow checker lifetime`）会保留警告；当前环境没有第二可用引擎。
+- **引擎本身会波动**：R6 直连 Bing 验证过，有些坏结果是 Bing 返回的（首词坍缩、通用词、甚至无关内容），不全是插件解析的问题；建议对比前后效果时在同一条查询上连续 A/B 几次。
+- **整条回答跑题**：过滤规则在只剩不到 2 条时会恢复原列表（避免直接清空回答），所以极少数整条跑题的查询仍会返回原结果；这是为避免「什么都不返回」做的取舍（见 [docs/r3-gate.md](docs/r3-gate.md) §6）。
+- **`site:` 约束**：引擎忽略 `site:` 时客户端无法强制，R5 起不再把 8 条塌缩成 1 条，而是返回完整结果并明确提示约束未满足；因此 `site:` 类查询的标准站点命中率仍偏低（见 [docs/r5-quality.md](docs/r5-quality.md) §3）。
+- **真实网络/浏览器测试不进 CI**：`scripts/bench.mjs`、`scripts/live-probes.mjs`、`test/live-probe.mjs` 需要外网和 Lightpanda，保持手动执行。
 
 ## 测试与基准
 
-测试套件完全离线：`fetch`、DNS 与浏览器均通过接缝打桩，不需要外网、Lightpanda 或 Playwright。
+测试套件完全离线：`fetch`、DNS 和浏览器都通过「接缝」打桩，不需要外网、Lightpanda 或 Playwright。当前 Node 24 下：**365 条测试 / 345 通过 / 0 失败 / 20 todo**（todo 是已知未修问题的标记，不算失败）。
 
 ```sh
-# 离线全量测试（Node 24：306 tests / 286 pass / 0 fail / 20 todo，约 17 s；Node 22 同；Node 20 为 283 pass + 3 skipped）
-node --import ./test/setup-cache.mjs --test test/*.test.mjs
+# 离线全量测试（当前约 19 秒）
+npm test
 
-# 一键复现 CI（逐步骤 pass/fail + 耗时）
+# 一键复现 CI（逐步显示 pass/fail 和耗时）
 npm run test:ci
 
-# 同上，并在无网络命名空间（unshare -n）中复跑，证明不依赖网络
+# 同上，并在无网络命名空间（unshare -n）中再跑一遍，证明不依赖网络
 npm run test:offline
 
-# 确定性缓存/单飞基准（mock fetch，输出 JSON）
+# 确定性的缓存/单飞基准（mock fetch，输出 JSON）
 npm run bench:offline
-
-# 确定性缓存/单飞基准
-node scripts/bench-deterministic.mjs
 
 # 真实网络搜索/抓取基准（每次使用临时缓存库，结果写入 bench-results/）
 node scripts/bench.mjs
 node scripts/bench.mjs --queries "决策树 算法" "北京天气"
 node scripts/bench.mjs --offline
+
+# 搜索质量评测：R4（47 条）与 R6（31 条）
+node scripts/quality-eval-r4.mjs
+node scripts/r6-fresh-eval.mjs
 ```
 
-基准数据与实测说明见 [docs/iteration-report.md](docs/iteration-report.md) 与 [docs/benchmark-baseline.md](docs/benchmark-baseline.md)；天气/词条解析的现场探针记录见 [docs/quality-probes.md](docs/quality-probes.md)。
+真实环境的实测记录、评测方法与原始数据见下方文档索引。
+
+## 文档索引
+
+| 文档 | 内容 |
+| --- | --- |
+| [docs/iteration-report.md](docs/iteration-report.md) | R1 迭代总报告与实测 |
+| [docs/benchmark-baseline.md](docs/benchmark-baseline.md) | 基准数据与性能说明 |
+| [docs/quality-probes.md](docs/quality-probes.md) | 天气/词条解析的现场探针记录 |
+| [docs/r2-quality-report.md](docs/r2-quality-report.md) | R2 质量、排序、抓取实测 |
+| [docs/r3-report.md](docs/r3-report.md) | R3 总览与真实实测表 |
+| [docs/r3-rank-tuning.md](docs/r3-rank-tuning.md) / [docs/r3-gate.md](docs/r3-gate.md) / [docs/r3-engine.md](docs/r3-engine.md) / [docs/r3-extraction.md](docs/r3-extraction.md) | R3 排名调优 / 相关性闸门 / 英文退化检测 / 正文抓取 |
+| [docs/r3-qa.md](docs/r3-qa.md) | R3 测试、CI 矩阵与 todo 结论 |
+| [docs/r3-query-rewrite.md](docs/r3-query-rewrite.md) | R3 未采纳的查询改写实验记录 |
+| [docs/r4-eval-suite.md](docs/r4-eval-suite.md) | R4 47 条质量评测集、评分方法与基线 |
+| [docs/r4-quality.md](docs/r4-quality.md) | R4 360 健康窗口调度与分页 |
+| [docs/r5-quality.md](docs/r5-quality.md) | R5 英文退化重试、`site:` 松弛、单字连接词 |
+| [docs/r6-quality-report.md](docs/r6-quality-report.md) | R6 全新 31 条测试集实测、直连证据与归因 |
+| [docs/r6-eval.json](docs/r6-eval.json) | R6 逐条原始结果（top5、耗时、状态、指标） |
