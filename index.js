@@ -132,17 +132,63 @@ const MIN_PAGE_REMAINING_MS = 3000
 /**
  * 360 paging master switch.
  *
- * Disabled for the m.so.com mobile endpoint: page 1 already yields 5–7 organic web
- * cards, and `pn=2` on mobile has not been verified from this host. Mobile 360
- * throttles after ~4–5 rapid requests, so spending a second request per search would
- * walk a healthy engine into its rate-limit page twice as fast. The paging loop and
- * its guards stay in place for when mobile paging is re-verified. (Desktop
- * www.so.com paging was verified earlier, but that host now serves 「访问异常页面」
- * from this environment and is no longer used.)
+ * Re-verified for the m.so.com mobile endpoint on 2026-12-20 (see
+ * docs/r4-quality.md): in a healthy window `pn=2` returns 8 cards that are disjoint from
+ * page 1, so a second page is real added coverage, not a repeated list. What makes paging
+ * expensive is not the page itself but the rate limit behind it — mobile 360 starts
+ * answering 302 → qcaptcha after only ~2–3 rapid requests, and that budget is shared by
+ * every query from this host. Paging is therefore gated on measured health instead of a
+ * constant: a page is fetched only while `soBudgetAvailable()` says the engine is still
+ * inside a healthy window, and every 360 request (page 1 included) is spaced by
+ * `SO_REQUEST_GAP_MS`. A search that returns few rows *and* leaves no budget behind is
+ * still better served by one page than by two that walk the engine into cooldown.
+ *
+ * Desktop www.so.com paging was verified earlier, but that host now serves
+ * 「访问异常页面」 / qcaptcha from this environment and is no longer used.
  */
-const SO_PAGING_ENABLED = false
-/** Pages to read when 360 paging is enabled. */
-const SO_PAGES = 3
+const SO_PAGING_ENABLED = true
+/** Upper bound on 360 pages per search (page 1 + at most this many follow-ups). */
+const SO_PAGES = 2
+/**
+ * Minimum spacing between consecutive 360 requests from this process.
+ *
+ * 360's limiter is per client, not per query, and it counts back-to-back requests: the
+ * measured pattern is "2–3 quick requests, then 302 → qcaptcha" (Lead probe 2026-12-20
+ * 03:17–03:19 UTC). Serialising every 360 request behind a small gap keeps two pages of
+ * one query — and two queries in a burst — from consuming the window at full speed.
+ * It is a wait, never a failure: the caller's own deadline still bounds it, and when the
+ * remaining budget cannot cover the gap the page is simply skipped.
+ */
+const SO_REQUEST_GAP_MS = 1200
+// A page fetch is only started when at least this much time remains *after* any paced
+// wait; it is deliberately far below MIN_PAGE_REMAINING_MS, which governs whether a
+// page that has not been requested yet is worth adding at all (paging).  Callers may
+// legitimately run with a 3s total budget, so a 3000ms start threshold would veto every
+// first request.
+const FETCH_START_MIN_REMAINING_MS = 500
+/**
+ * 360's short healthy window, in consecutive successful requests, and how long it lasts.
+ *
+ * Measured: after a limiter reset, ~2–3 requests answer with real cards before the host
+ * switches to qcaptcha. Rather than spending the whole window on the first query and
+ * leaving the next one to fall back to Bing, the scheduler records health and stops
+ * issuing *extra* (page ≥ 2) requests once the window is spent. Page 1 is never withheld:
+ * a query with no result at all is worse than a request that might be refused.
+ */
+const SO_HEALTH_WINDOW_MS = 90_000
+const SO_HEALTH_MAX_REQUESTS = 3
+/**
+ * How long 360 is rested after it answers a rate-limit page, before it is probed again.
+ *
+ * Longer than the generic engine cooldown is unnecessary (both are 10 minutes), but a
+ * 360 block is not a bot challenge: qcaptcha is a load shedder that recovers. A short
+ * probe cooldown means the next Chinese query tries 360 again instead of serving every
+ * query from Bing for ten minutes, while `SO_PROBE_BACKOFF_MS` keeps that retry from
+ * turning into a probe storm when the host is still refusing.
+ */
+const SO_PROBE_COOLDOWN_MS = 60_000
+/** Backoff ceiling after repeated 360 blocks; doubles from SO_PROBE_COOLDOWN_MS. */
+const SO_PROBE_BACKOFF_MAX_MS = 10 * 60_000
 /**
  * 360's rate-limit page. It arrives as HTTP 200 with a short body rather than an error
  * status, so it has to be recognised by content. Kept separate from the general challenge
@@ -152,6 +198,139 @@ const SO_PAGES = 3
 const SO_BLOCKED_PAGE = /(访问异常|安全验证|请输入验证码|您的IP是)/i
 /** The rate-limit page is tiny (measured 6462–9835 bytes); a real result page is 400 KB+. */
 const SO_BLOCKED_MAX_BYTES = 20000
+/**
+ * 360's redirect to its captcha host. The limiter answers `302 → http://qcaptcha.so.com/`
+ * instead of a body, so a `redirect: 'follow'` fetch would spend a second round trip on
+ * the captcha page and then report "no result list" — the same outcome by the long path.
+ * Recognising the location header on the first hop is both cheaper and unambiguous.
+ */
+const SO_CAPTCHA_REDIRECT = /qcaptcha\.so\.com|so\.com\/captcha/i
+
+/**
+ * Whether a response status + location header is 360 sending us to its captcha.
+ *
+ * Pure, so the scheduler's "this was a block" decision is testable without network.
+ */
+function isSoCaptchaRedirect(status, location) {
+  if (status !== 302 && status !== 301 && status !== 303 && status !== 307 && status !== 308) return false
+  return typeof location === 'string' && SO_CAPTCHA_REDIRECT.test(location)
+}
+
+/**
+ * 360 search URL for a query and 1-based page.
+ *
+ * 360 accepts both `+` and `%20` as a space separator (both were served the same cards
+ * when the engine was healthy), so the encoding is not a relevance lever; it is kept in
+ * one place so the probe script and the plugin cannot drift apart.
+ */
+function soSearchUrl(query, page = 1) {
+  const encoded = encodeURIComponent(query)
+  return `${SO_URL}${encoded}${page > 1 ? `&pn=${page}` : ''}`
+}
+
+/**
+ * The 360 health window.
+ *
+ * Separate from `engineBlockedUntil` on purpose. That map answers "may this engine be
+ * tried at all?"; this answers "how much extra may be spent on it right now?". The two
+ * were conflated before: 360 got one request per search whether it had just answered
+ * three clean pages or had been refusing for minutes.
+ */
+const soHealth = {
+  /** Requests (page 1 included) issued since the window started. */
+  requests: 0,
+  /** When the current window started, or 0 for "no window". */
+  windowStart: 0,
+  /** Consecutive rate-limit answers, driving the probe backoff. */
+  blocks: 0,
+}
+
+function resetSoHealth() {
+  soHealth.requests = 0
+  soHealth.windowStart = 0
+  soHealth.blocks = 0
+}
+
+/** Whether 360 may be asked for an *extra* page (page ≥ 2) right now. */
+function soBudgetAvailable(now = Date.now()) {
+  if (soHealth.blocks > 0) return false
+  if (now - soHealth.windowStart > SO_HEALTH_WINDOW_MS) return false
+  return soHealth.requests < SO_HEALTH_MAX_REQUESTS
+}
+
+/**
+ * Record the outcome of one 360 request against the health window.
+ *
+ * `blocked` resets the window: whatever budget was left, the host has stopped honouring
+ * it. A clean answer either opens a window or extends the current one.
+ */
+function noteSoOutcome(blocked, now = Date.now()) {
+  if (blocked) {
+    soHealth.requests = 0
+    soHealth.windowStart = 0
+    soHealth.blocks += 1
+    return
+  }
+  if (now - soHealth.windowStart > SO_HEALTH_WINDOW_MS) {
+    soHealth.windowStart = now
+    soHealth.requests = 0
+  }
+  soHealth.requests += 1
+  soHealth.blocks = 0
+}
+
+/** How long 360 is rested after a rate-limit answer, given the current block streak. */
+function soProbeCooldownMs() {
+  const streak = Math.max(0, soHealth.blocks - 1)
+  return Math.min(SO_PROBE_BACKOFF_MAX_MS, SO_PROBE_COOLDOWN_MS * (2 ** Math.min(streak, 6)))
+}
+
+/**
+ * Record a 360 rate-limit answer and rest the engine.
+ *
+ * The cooldown is written to `engineBlockedUntil` as well, so every existing caller that
+ * asks "is this engine usable?" (runSearch's primary/secondary pick, runTermSearch,
+ * attemptSearchHttp's own guard) sees one consistent answer. It is shorter than the
+ * generic 10-minute challenge cooldown because qcaptcha sheds load and recovers; the
+ * doubling backoff stops a still-refusing host from being probed once per search.
+ */
+function markSoBlocked(reason) {
+  noteSoOutcome(true)
+  engineBlockedUntil.set('so', Date.now() + soProbeCooldownMs())
+  return reason
+}
+
+/**
+ * Serialise 360 requests behind `SO_REQUEST_GAP_MS`.
+ *
+ * One promise chain for the process: page 2 of query A and page 1 of query B must not
+ * leave the host together. The chain only waits for the gap; a caller that has no time
+ * left gives up and skips its page instead of stalling the chain.
+ */
+let soGapChain = Promise.resolve()
+let soLastRequestAt = 0
+
+async function awaitSoRequestGap(deadline) {
+  const mine = soGapChain.then(async () => {
+    // Re-checked after queueing: the deadline may have passed while waiting for the chain.
+    if (deadline - Date.now() < FETCH_START_MIN_REMAINING_MS) return false
+    const wait = soLastRequestAt + SO_REQUEST_GAP_MS - Date.now()
+    if (wait > 0) {
+      if (deadline - Date.now() - wait < FETCH_START_MIN_REMAINING_MS) return false
+      await new Promise(resolve => setTimeout(resolve, wait))
+    }
+    soLastRequestAt = Date.now()
+    return true
+  })
+  soGapChain = mine.catch(() => {})
+  return mine
+}
+
+/** Drop the pacing state (used by apply() on reload and by tests between cases). */
+function resetSoPacing() {
+  soLastRequestAt = 0
+  soGapChain = Promise.resolve()
+}
 
 /**
  * Whether a 360 response is its rate-limit page rather than results.
@@ -1217,9 +1396,9 @@ async function attemptSearchHttp(engine, query, maxResults, deadline, signal, op
   // spend two round trips per English search for rows that are then discarded as
   // duplicates, so Bing stops after page one until it can be re-verified.
   //
-  // 360 paging sits behind SO_PAGING_ENABLED because it has never run against a healthy
-  // 360 from this host. With the switch off, `pageLimit` is 1 and this loop does not
-  // execute — identical to the single-page behaviour of every earlier version.
+  // 360 paging is gated on the health window, not on a constant: page 2 is real coverage
+  // (verified 2026-12-20, 8 disjoint cards), but the host's limiter counts requests, so
+  // extra pages are only spent while `soBudgetAvailable()` says the window still has room.
   const pageLimit = engine === 'so'
     ? (SO_PAGING_ENABLED ? SO_PAGES : 1)
     : 1
@@ -1228,6 +1407,9 @@ async function attemptSearchHttp(engine, query, maxResults, deadline, signal, op
   for (let page = 2; page <= pageLimit && sources.length < maxResults; page++) {
     // A page is only worth fetching while there is time to read it.
     if (deadline - Date.now() < MIN_PAGE_REMAINING_MS) break
+    // An engine that has stopped honouring its budget gets no extra request. Page 1 was
+    // already paid for; a follow-up would only push the host further into its limiter.
+    if (engine === 'so' && !soBudgetAvailable()) break
     let next
     try {
       next = await fetchEnginePage(engine, query, page, deadline, signal, options)
@@ -1542,6 +1724,25 @@ function fetchEnginePage(engine, query, page, deadline, signal, options = {}) {
   const cached = readPageCache(cacheKey)
   if (cached !== undefined) return Promise.resolve({ sources: cached })
 
+  // A caller with no time left must not *start* a shared fetch either.
+  //
+  // `untilAborted` below only stops the caller from waiting: the flight runs on its own
+  // `MAX_OP_TIMEOUT_MS` budget, so a caller that gave up after 400 ms still left a request
+  // in flight — measured as a 360 request that arrived after its caller had already been
+  // rejected, consuming the engine's rate-limit window for an answer nobody read. Joining
+  // an existing flight stays allowed (it is already in flight and someone wants it).
+  if (!pageFlights.inflight.has(cacheKey)) {
+    // A 360 request additionally has to wait for the shared pacing gap before it can
+    // leave; count that wait against the caller's budget so a tight caller cannot cause
+    // a request to be sent after it has already given up.
+    const pacedWait = engine === 'so'
+      ? Math.max(0, soLastRequestAt + SO_REQUEST_GAP_MS - Date.now())
+      : 0
+    if (deadline - Date.now() - pacedWait < FETCH_START_MIN_REMAINING_MS) {
+      throw makeError(`not enough time left to fetch ${engine} page ${page}`, 'WEB_SEARCH_TIMEOUT')
+    }
+  }
+
   const fetchedAt = Date.now()
   // Exactly one fetch per key: the first caller starts it, every later caller awaits the
   // same promise. A caller whose deadline would not allow the full shared budget still
@@ -1568,7 +1769,7 @@ async function fetchEnginePageShared(engine, query, page, fetchedAt, options = {
 async function fetchEnginePageUnshared(engine, query, page, deadline, signal, options = {}) {
   const encoded = encodeURIComponent(query)
   const url = engine === 'so'
-    ? `${SO_URL}${encoded}${page > 1 ? `&pn=${page}` : ''}`
+    ? soSearchUrl(query, page)
     : engine === 'baidu'
       ? `${BAIDU_URL}${encoded}${page > 1 ? `&pn=${page}` : ''}`
       : bingSearchUrl(query, page, options.ensearch)
@@ -1578,6 +1779,12 @@ async function fetchEnginePageUnshared(engine, query, page, deadline, signal, op
   // single page does.
   let lastError
   for (let attempt = 1; attempt <= HTTP_FETCH_ATTEMPTS; attempt++) {
+    // 360 counts requests per client, so every one of them waits for the shared gap first.
+    // A page that cannot fit the wait plus one round trip is skipped rather than sent late.
+    if (engine === 'so') {
+      const allowed = await awaitSoRequestGap(deadline)
+      if (!allowed) throw lastError ?? makeError('search deadline exceeded before 360 request', 'WEB_SEARCH_TIMEOUT')
+    }
     // Every attempt is bounded by the caller's deadline, so retrying never outlives it.
     const remaining = Math.min(deadline - Date.now(), MAX_OP_TIMEOUT_MS)
     if (remaining <= 0) {
@@ -1598,11 +1805,22 @@ async function fetchEnginePageUnshared(engine, query, page, deadline, signal, op
           'Accept-Language': searchAcceptLanguage(query),
           'Accept-Encoding': 'gzip, deflate',
         },
-        redirect: 'follow',
+        // 360's limiter answers with a redirect to qcaptcha rather than a body. Following
+        // it spends a second request on a captcha page that parses to nothing, so the
+        // redirect itself is the block signal for that engine. Other engines keep
+        // `follow`: their redirects are tracking hops that must be unwrapped.
+        redirect: engine === 'so' ? 'manual' : 'follow',
         signal: controller.signal,
       })
+      if (engine === 'so' && isSoCaptchaRedirect(response.status, response.headers.get('location'))) {
+        // Do not read the tiny redirect body: the status already says everything.
+        response.body?.cancel?.().catch?.(() => {})
+        markSoBlocked('redirect to qcaptcha')
+        throw makeError('so served a rate-limit redirect; skipped while cooling down', 'WEB_SEARCH_BLOCKED')
+      }
       html = await response.text()
     } catch (error) {
+      if (error?.code === 'WEB_SEARCH_BLOCKED') throw error
       if (signal?.aborted) throw reasonOf(signal)
       lastError = makeError(`WEB_SEARCH_FAILED: ${engine} request failed (${error.message})`, 'WEB_SEARCH_FAILED')
       continue
@@ -1623,6 +1841,10 @@ async function fetchEnginePageUnshared(engine, query, page, deadline, signal, op
       ? isSoBlockedHtml(html) || CHALLENGE_BODY.test(head) || CHALLENGE_TITLE.test(head)
       : CHALLENGE_BODY.test(head) || CHALLENGE_TITLE.test(head)
     if (challenged) {
+      if (engine === 'so') {
+        markSoBlocked(isSoBlockedHtml(html) ? 'rate-limit page' : 'bot challenge page')
+        throw makeError('so served a rate-limit page; skipped while cooling down', 'WEB_SEARCH_BLOCKED')
+      }
       engineBlockedUntil.set(engine, Date.now() + ENGINE_COOLDOWN_MS)
       throw makeError(`${engine} served a bot challenge; skipped for ${Math.round(ENGINE_COOLDOWN_MS / 60000)} minutes`, 'WEB_SEARCH_BLOCKED')
     }
@@ -1640,6 +1862,7 @@ async function fetchEnginePageUnshared(engine, query, page, deadline, signal, op
       lastError = makeError(`WEB_SEARCH_FAILED: no result list on ${engine} (HTTP)`, 'WEB_SEARCH_FAILED')
       continue
     }
+    if (engine === 'so') noteSoOutcome(false)
     return { sources }
   }
   throw lastError ?? makeError(`WEB_SEARCH_FAILED: ${engine} answered nothing (HTTP)`, 'WEB_SEARCH_FAILED')
@@ -2085,7 +2308,7 @@ async function attemptSearchInner(chromium, engine, chinese, query, maxResults, 
   // Script/style origins are not needed to read text; blocking them makes navigation
   // materially faster, which matters because a slow page is the main failure mode.
   const url = engine === 'so'
-    ? SO_URL + encodeURIComponent(query)
+    ? soSearchUrl(query, 1)
     : bingSearchUrl(query)
   const hostname = new URL(url).hostname
 
@@ -5513,6 +5736,11 @@ export function apply(ctx, config = {}) {
   lightpandaChromiumFallbackUntil = 0
   engineBlockedUntil.clear()
   engineProbing.clear()
+  // The 360 health window is per-process runtime state, like the cooldowns above: a
+  // reloaded plugin must start by probing a possibly-recovered engine, not by trusting a
+  // window recorded by the previous instance.
+  resetSoHealth()
+  resetSoPacing()
 
   /**
    * Search and fetch both answer over plain HTTP first; that path needs only the Host's
@@ -5699,6 +5927,9 @@ export {
   MAX_REDIRECTS, MAX_URL_LENGTH, MAX_ARTICLE_BYTES, BROWSER_MIN_BUDGET_MS, BROWSER_TAIL_RESERVE_MS,
   searchTermLists, runTermSearch, attemptSearchHttp, fetchEnginePage, runSearch, runFetch,
   attemptSearchAny, acquireSlot, releaseSlot, engineBlockedUntil, engineProbing,
+  soSearchUrl, isSoCaptchaRedirect, soHealth, resetSoHealth, resetSoPacing, soBudgetAvailable, noteSoOutcome,
+  soProbeCooldownMs, SO_REQUEST_GAP_MS, SO_HEALTH_MAX_REQUESTS, SO_PAGING_ENABLED, SO_PAGES,
+  SO_PROBE_COOLDOWN_MS, SO_PROBE_BACKOFF_MAX_MS,
   bingEnsearch, bingSearchUrl, searchAcceptLanguage, unwrapBingRedirect, canonicalUrlKey,
   getEngineBrowser, getChromiumBrowser, getLightpandaBrowser, closeSharedBrowser, shutdownBrowser,
   noteLightpandaFailure, noteLightpandaSuccess, DEFAULT_TIMEOUT_MS, DEFAULT_FETCH_TIMEOUT_MS,
