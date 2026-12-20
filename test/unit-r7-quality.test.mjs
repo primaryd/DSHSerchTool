@@ -209,6 +209,32 @@ test('runSearch rewrites a degraded Chinese answer once and adopts the improveme
   }
 })
 
+test('runSearch reports an English dictionary word-lookup answer as low confidence', async () => {
+  const suffix = `r7dict${Date.now()}`
+  const query = `center a div ${suffix}`
+  const rows = [
+    { url: 'https://dictionary.cambridge.org/1', title: `CENTER ${suffix}`, snippet: '中文翻译' },
+    { url: 'https://dict.zhuaniao.com/2', title: `center ${suffix}`, snippet: '什么意思' },
+    { url: 'https://www.iciba.com/3', title: `center ${suffix}`, snippet: '翻译' },
+    { url: 'https://zhihu.com/4', title: `center ${suffix}`, snippet: '用法' },
+  ]
+  const calls = []
+  const stub = stubBingOnly(async (url) => {
+    calls.push(new URL(url).searchParams.get('q'))
+    return bingHtml(rows)
+  })
+  try {
+    const result = await runSearch(query, 5, 8000)
+    assert.ok(result.sources.length >= 2, JSON.stringify(result.sources))
+    // The generic term-coverage test passes (every row says "center"), but the answer is
+    // still a dictionary lookup for one word of the question and must say so.
+    assert.match(result.content, /准确性存疑|结果仅供参考/, result.content)
+    assert.deepEqual(calls, [query], 'there is no better English rewrite for this query')
+  } finally {
+    stub.restore()
+  }
+})
+
 test('runSearch does not rewrite a healthy answer', async () => {
   const suffix = `r7ok${Date.now()}`
   const query = `如何在Linux上安装Docker ${suffix}`

@@ -5821,7 +5821,13 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
       let degradedFallback = false
       if (result !== undefined && result.sources.length > 0) {
         const topicTerms = topicTokens(queryTokens(query)).filter(term => term.length >= 2)
+        // The generic detector only looks at whether the answer's words cover the query's
+        // terms; it cannot see that an English query was answered by dictionary pages for
+        // one of its words (`center a div` → Cambridge's entry for "center"). Keep the
+        // English word-lookup check in the loop so that case still reports low confidence
+        // and is still eligible for an English rewrite.
         degradedReason = answerIsDegraded(result.sources, topicTerms)
+          ?? (chinese ? undefined : englishAnswerIsDegraded(query, result.sources))
         // A weather query was already normalised to 「<地名>天气」, which is the form that
         // works; a rewrite on top of it is never appropriate.
         const candidates = degradedReason !== undefined && normalizedWeather === undefined
