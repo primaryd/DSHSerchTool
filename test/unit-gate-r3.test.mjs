@@ -7,7 +7,7 @@ import './setup-cache.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  filterOffTopicResults, onTopicSource, wholeRuns, queryTokens,
+  filterOffTopicResults, onTopicSource, wholeRuns, queryTokens, OFF_TOPIC_FALLBACK_ROWS,
   topicTokens, isOperatorToken, siteHost, sourceMatchesSiteConstraint, isWordLookup,
 } from '../index.js'
 
@@ -55,7 +55,7 @@ test('filterOffTopicResults drops word-lookup/song rows when >=2 good rows remai
   assert.deepEqual(kept.map(s => s.url), good.map(s => s.url))
 })
 
-test('filterOffTopicResults keeps the original list when the whole answer is off-topic', () => {
+test('filterOffTopicResults keeps only a three-row sample when the whole answer is off-topic', () => {
   const query = '如何用 Python 实现决策树'
   const rows = [
     row('https://baike.baidu.com/item/如何', '如何（2012年张悬演唱歌曲）_百度百科'),
@@ -63,8 +63,13 @@ test('filterOffTopicResults keeps the original list when the whole answer is off
     row('https://www.zhihu.com/question/1', '张悬《如何》歌词解析？'),
     row('https://www.bilibili.com/1', 'bilibili'),
   ]
-  // Every row is dropped by the gate, so the anti-empty-list guard restores the list.
-  assert.equal(filterOffTopicResults(rows, query).length, rows.length)
+  // Every row is dropped by the gate. R7 stopped restoring the whole list: returning all
+  // off-topic rows presents a wrong answer as a confident one. Keep the engine's head so
+  // the caller sees what the engine actually returned, and let `runSearch` add the
+  // low-confidence notice. (R3 behaviour: the original list was restored unchanged.)
+  const kept = filterOffTopicResults(rows, query)
+  assert.equal(kept.length, OFF_TOPIC_FALLBACK_ROWS)
+  assert.deepEqual(kept.map(s => s.url), rows.slice(0, OFF_TOPIC_FALLBACK_ROWS).map(s => s.url))
 })
 
 test('filterOffTopicResults enforces site: host even when text is on-topic', () => {

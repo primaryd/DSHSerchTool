@@ -155,15 +155,17 @@ test('results are de-duplicated by URL', async () => {
 
 test('default maxResults is 8 when absent/NaN; negative clamps to 1', async () => {
   const harness = createHarness()
-  const stub = stubFetch((url) => (url.includes('bing.com') ? htmlResponse(bingResults(20)) : htmlResponse(soResults(20))))
+  // Rows carry the query's topic word: R7 trims a wholly off-topic answer to three rows,
+  // and this test is about the maxResults clamp, not about topic filtering.
+  const stub = stubFetch((url) => (url.includes('bing.com') ? htmlResponse(bingResults(20, 'maxquery')) : htmlResponse(soResults(20, 'maxquery'))))
   try {
-    const a = await harness.providers.search.search({ query: 'no max' })
+    const a = await harness.providers.search.search({ query: 'maxquery no max' })
     assert.equal(a.sources.length, 8)
-    const b = await harness.providers.search.search({ query: 'bad max', maxResults: Number.NaN })
+    const b = await harness.providers.search.search({ query: 'maxquery bad max', maxResults: Number.NaN })
     assert.equal(b.sources.length, 8)
     // The DSH seam clamps maxResults into 1..20: a negative value means "the minimum",
     // not "the default", while NaN falls back to the default of 8.
-    const c = await harness.providers.search.search({ query: 'neg max', maxResults: -5 })
+    const c = await harness.providers.search.search({ query: 'maxquery neg max', maxResults: -5 })
     assert.equal(c.sources.length, 1)
   } finally {
     stub.restore()
