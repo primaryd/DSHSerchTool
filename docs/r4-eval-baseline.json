@@ -1,0 +1,4537 @@
+{
+  "tool": "quality-eval-r4",
+  "schemaVersion": 1,
+  "timestamp": "2026-12-20T03:35:44.430Z",
+  "finishedAt": "2026-12-20T03:39:06.057Z",
+  "durationSec": 202,
+  "module": "/root/DSH/worktrees/r4-eval-suite/index.js",
+  "gitCommit": "004b652d556b5df69ed119bf94bae786f9ecc35e",
+  "node": "v24.22.3",
+  "options": {
+    "delayMs": 4000,
+    "limit": null,
+    "categories": [],
+    "maxResults": 8
+  },
+  "fixture": {
+    "path": "test/fixtures/quality-queries-r4.mjs",
+    "queries": 47,
+    "hash": "3c0259b2208f"
+  },
+  "environment": {
+    "cacheDb": "/tmp/r4-eval-TNJ1wP/pages.db",
+    "notes": [
+      "Cold cache: fresh WEB_SEARCH_CACHE_DB per run.",
+      "Engine identity is read from the provider status line and corroborated by result hosts.",
+      "A rate-limited 360 window makes the plugin answer through Bing; that is recorded as fallback."
+    ]
+  },
+  "summary": {
+    "overall": {
+      "queries": 47,
+      "errors": 0,
+      "queriesWithResults": 47,
+      "emptyRate": 0,
+      "onTopicAt5": 0.9234,
+      "onTopicResultsShare": 0.9104,
+      "goldHitAt3Rate": 0.7021,
+      "forbidHits": 1,
+      "forbidQueryRate": 0.0213,
+      "lowValueAt3Total": 4,
+      "lowValueQueryRate": 0.0638,
+      "uniqueHostsMean": 4.94,
+      "duplicateRateMean": 0,
+      "duplicateTotal": 0,
+      "snippetCoverageMean": 1,
+      "topicCoverageMean": 0.5884,
+      "freshnessRate": null,
+      "freshnessQueries": 0,
+      "latencyMeanMs": 369,
+      "latencyMedianMs": 321,
+      "engineCounts": {
+        "360": 0,
+        "bing": 47,
+        "unknown": 0
+      },
+      "fallbackRate": 0.8085
+    },
+    "byCategory": {
+      "zh-general": {
+        "queries": 4,
+        "errors": 0,
+        "queriesWithResults": 4,
+        "emptyRate": 0,
+        "onTopicAt5": 0.8,
+        "onTopicResultsShare": 0.8,
+        "goldHitAt3Rate": 0.75,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "lowValueAt3Total": 1,
+        "lowValueQueryRate": 0.25,
+        "uniqueHostsMean": 6.25,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.5417,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 806,
+        "latencyMedianMs": 347,
+        "engineCounts": {
+          "360": 0,
+          "bing": 4,
+          "unknown": 0
+        },
+        "fallbackRate": 1
+      },
+      "zh-longtail": {
+        "queries": 3,
+        "errors": 0,
+        "queriesWithResults": 3,
+        "emptyRate": 0,
+        "onTopicAt5": 0.7333,
+        "onTopicResultsShare": 0.6,
+        "goldHitAt3Rate": 1,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "lowValueAt3Total": 3,
+        "lowValueQueryRate": 0.6667,
+        "uniqueHostsMean": 3.33,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.3056,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 333,
+        "latencyMedianMs": 333,
+        "engineCounts": {
+          "360": 0,
+          "bing": 3,
+          "unknown": 0
+        },
+        "fallbackRate": 1
+      },
+      "mixed-howto": {
+        "queries": 3,
+        "errors": 0,
+        "queriesWithResults": 3,
+        "emptyRate": 0,
+        "onTopicAt5": 0.7333,
+        "onTopicResultsShare": 0.7333,
+        "goldHitAt3Rate": 1,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 5.33,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.6667,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 304,
+        "latencyMedianMs": 309,
+        "engineCounts": {
+          "360": 0,
+          "bing": 3,
+          "unknown": 0
+        },
+        "fallbackRate": 1
+      },
+      "en": {
+        "queries": 3,
+        "errors": 0,
+        "queriesWithResults": 3,
+        "emptyRate": 0,
+        "onTopicAt5": 1,
+        "onTopicResultsShare": 1,
+        "goldHitAt3Rate": 0.6667,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 6.33,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.6111,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 312,
+        "latencyMedianMs": 309,
+        "engineCounts": {
+          "360": 0,
+          "bing": 3,
+          "unknown": 0
+        },
+        "fallbackRate": 0
+      },
+      "en-fragile": {
+        "queries": 5,
+        "errors": 0,
+        "queriesWithResults": 5,
+        "emptyRate": 0,
+        "onTopicAt5": 0.84,
+        "onTopicResultsShare": 0.84,
+        "goldHitAt3Rate": 0.8,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 6,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.4,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 314,
+        "latencyMedianMs": 315,
+        "engineCounts": {
+          "360": 0,
+          "bing": 5,
+          "unknown": 0
+        },
+        "fallbackRate": 0.2
+      },
+      "weather-true": {
+        "queries": 4,
+        "errors": 0,
+        "queriesWithResults": 4,
+        "emptyRate": 0,
+        "onTopicAt5": 0.95,
+        "onTopicResultsShare": 0.9444,
+        "goldHitAt3Rate": 1,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 3.5,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.65,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 435,
+        "latencyMedianMs": 327,
+        "engineCounts": {
+          "360": 0,
+          "bing": 4,
+          "unknown": 0
+        },
+        "fallbackRate": 1
+      },
+      "weather-false": {
+        "queries": 4,
+        "errors": 0,
+        "queriesWithResults": 4,
+        "emptyRate": 0,
+        "onTopicAt5": 1,
+        "onTopicResultsShare": 1,
+        "goldHitAt3Rate": 0.25,
+        "forbidHits": 1,
+        "forbidQueryRate": 0.25,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 6.5,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.55,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 335,
+        "latencyMedianMs": 338,
+        "engineCounts": {
+          "360": 0,
+          "bing": 4,
+          "unknown": 0
+        },
+        "fallbackRate": 1
+      },
+      "operator-site": {
+        "queries": 3,
+        "errors": 0,
+        "queriesWithResults": 3,
+        "emptyRate": 0,
+        "onTopicAt5": 1,
+        "onTopicResultsShare": 1,
+        "goldHitAt3Rate": 0.3333,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 1,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.8333,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 337,
+        "latencyMedianMs": 331,
+        "engineCounts": {
+          "360": 0,
+          "bing": 3,
+          "unknown": 0
+        },
+        "fallbackRate": 0.6667
+      },
+      "freshness": {
+        "queries": 4,
+        "errors": 0,
+        "queriesWithResults": 4,
+        "emptyRate": 0,
+        "onTopicAt5": 1,
+        "onTopicResultsShare": 1,
+        "goldHitAt3Rate": 0.75,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 5.25,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.5476,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 357,
+        "latencyMedianMs": 312,
+        "engineCounts": {
+          "360": 0,
+          "bing": 4,
+          "unknown": 0
+        },
+        "fallbackRate": 0.75
+      },
+      "navigational": {
+        "queries": 5,
+        "errors": 0,
+        "queriesWithResults": 5,
+        "emptyRate": 0,
+        "onTopicAt5": 1,
+        "onTopicResultsShare": 1,
+        "goldHitAt3Rate": 0.8,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 4.8,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.95,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 307,
+        "latencyMedianMs": 302,
+        "engineCounts": {
+          "360": 0,
+          "bing": 5,
+          "unknown": 0
+        },
+        "fallbackRate": 1
+      },
+      "definition": {
+        "queries": 4,
+        "errors": 0,
+        "queriesWithResults": 4,
+        "emptyRate": 0,
+        "onTopicAt5": 0.95,
+        "onTopicResultsShare": 0.9444,
+        "goldHitAt3Rate": 0.75,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 5.5,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.5209,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 287,
+        "latencyMedianMs": 288,
+        "engineCounts": {
+          "360": 0,
+          "bing": 4,
+          "unknown": 0
+        },
+        "fallbackRate": 1
+      },
+      "comparison": {
+        "queries": 5,
+        "errors": 0,
+        "queriesWithResults": 5,
+        "emptyRate": 0,
+        "onTopicAt5": 1,
+        "onTopicResultsShare": 1,
+        "goldHitAt3Rate": 0.4,
+        "forbidHits": 0,
+        "forbidQueryRate": 0,
+        "lowValueAt3Total": 0,
+        "lowValueQueryRate": 0,
+        "uniqueHostsMean": 4.4,
+        "duplicateRateMean": 0,
+        "duplicateTotal": 0,
+        "snippetCoverageMean": 1,
+        "topicCoverageMean": 0.4833,
+        "freshnessRate": null,
+        "freshnessQueries": 0,
+        "latencyMeanMs": 302,
+        "latencyMedianMs": 322,
+        "engineCounts": {
+          "360": 0,
+          "bing": 5,
+          "unknown": 0
+        },
+        "fallbackRate": 1
+      }
+    }
+  },
+  "worst": [
+    {
+      "id": "en-fragile-asyncio-timeout",
+      "query": "python asyncio timeout",
+      "category": "en-fragile",
+      "failureScore": 0.72,
+      "onTopicAt5": 0.2,
+      "goldHitAt3": false,
+      "count": 7,
+      "engine": "bing",
+      "fallback": false,
+      "error": null,
+      "top3": [
+        "www.python.org✗",
+        "www.jetbrains.com✗",
+        "www.runoob.com✗"
+      ]
+    },
+    {
+      "id": "zh-general-raft",
+      "query": "分布式一致性算法",
+      "category": "zh-general",
+      "failureScore": 0.5867,
+      "onTopicAt5": 0.2,
+      "goldHitAt3": true,
+      "count": 8,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "baike.baidu.com✗",
+        "javaguide.cn✗",
+        "zhuanlan.zhihu.com"
+      ]
+    },
+    {
+      "id": "zh-longtail-raft-paper",
+      "query": "分布式一致性算法 Raft 论文",
+      "category": "zh-longtail",
+      "failureScore": 0.5867,
+      "onTopicAt5": 0.2,
+      "goldHitAt3": true,
+      "count": 8,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "baike.baidu.com✗",
+        "javaguide.cn✗",
+        "zhuanlan.zhihu.com"
+      ]
+    },
+    {
+      "id": "mixed-howto-python-dt",
+      "query": "如何用 Python 实现决策树",
+      "category": "mixed-howto",
+      "failureScore": 0.52,
+      "onTopicAt5": 0.2,
+      "goldHitAt3": true,
+      "count": 8,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "dict.revised.moe.edu.tw✗",
+        "www.zhihu.com",
+        "www.sohu.com✗"
+      ]
+    },
+    {
+      "id": "def-what-is-llm",
+      "query": "什么是 大模型",
+      "category": "definition",
+      "failureScore": 0.18,
+      "onTopicAt5": 0.8,
+      "goldHitAt3": true,
+      "count": 8,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "www.zhihu.com",
+        "blog.csdn.net",
+        "www.zidianwang.cn✗"
+      ]
+    },
+    {
+      "id": "weather-hangzhou-aqi",
+      "query": "杭州 空气质量",
+      "category": "weather-true",
+      "failureScore": 0.18,
+      "onTopicAt5": 0.8,
+      "goldHitAt3": true,
+      "count": 6,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "www.tianqi.com",
+        "www.weather.com.cn",
+        "www.hzqx.cn✗"
+      ]
+    },
+    {
+      "id": "zh-longtail-forbidden-city",
+      "query": "北京 故宫 门票 预约",
+      "category": "zh-longtail",
+      "failureScore": 0.1333,
+      "onTopicAt5": 1,
+      "goldHitAt3": true,
+      "count": 3,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "www.dpm.org.cn",
+        "baike.baidu.com",
+        "baike.baidu.com"
+      ]
+    },
+    {
+      "id": "fresh-2026-ai-models",
+      "query": "2026 最新 AI 模型",
+      "category": "freshness",
+      "failureScore": 0.1,
+      "onTopicAt5": 1,
+      "goldHitAt3": false,
+      "count": 8,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "www.benchleader.com",
+        "www.datalearner.com",
+        "www.hvoyai.com"
+      ]
+    },
+    {
+      "id": "site-github-async",
+      "query": "site:github.com tokio spawn",
+      "category": "operator-site",
+      "failureScore": 0.1,
+      "onTopicAt5": 1,
+      "goldHitAt3": false,
+      "count": 1,
+      "engine": "bing",
+      "fallback": false,
+      "error": null,
+      "top3": [
+        "blog.csdn.net"
+      ]
+    },
+    {
+      "id": "cmp-python-java",
+      "query": "Python 和 Java 区别",
+      "category": "comparison",
+      "failureScore": 0.1,
+      "onTopicAt5": 1,
+      "goldHitAt3": false,
+      "count": 2,
+      "engine": "bing",
+      "fallback": true,
+      "error": null,
+      "top3": [
+        "www.jetbrains.com",
+        "docs.python.org"
+      ]
+    }
+  ],
+  "retries": [],
+  "queries": [
+    {
+      "id": "zh-general-dt",
+      "query": "决策树",
+      "category": "zh-general",
+      "language": "zh",
+      "latencyMs": 2225,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "zhuanlan.zhihu.com",
+          "title": "一文看懂决策树（Decision Tree） - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/133838427",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.runoob.com",
+          "title": "决策树（Decision Tree） - 菜鸟教程",
+          "url": "https://www.runoob.com/ml/ml-decision-tree.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.tup.tsinghua.edu.cn",
+          "title": "决策树",
+          "url": "https://www.tup.tsinghua.edu.cn/upload/books/yz/090631-01.pdf",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.cnblogs.com",
+          "title": "完整教程：机器学习——决策树（DecisionTree）",
+          "url": "https://www.cnblogs.com/wzzkaifa/p/19025541",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "blog.csdn.net",
+          "title": "决策树原理详解（无基础的同样可以看懂）-CSDN博客",
+          "url": "https://blog.csdn.net/GreenYang5277/article/details/104500739",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.runoob.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.tup.tsinghua.edu.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「决策树」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "zh-general-quantum",
+      "query": "量子计算",
+      "category": "zh-general",
+      "language": "zh",
+      "latencyMs": 306,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "zhuanlan.zhihu.com",
+          "title": "【从0学习量子计算（一）】量子计算入门，适合本科毕业生 ...",
+          "url": "https://zhuanlan.zhihu.com/p/13078289132",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.ibm.com",
+          "title": "什么是量子计算？ - IBM",
+          "url": "https://www.ibm.com/cn-zh/think/topics/quantum-computing",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.nvidia.cn",
+          "title": "什么是量子计算？| 术语表 | NVIDIA",
+          "url": "https://www.nvidia.cn/glossary/quantum-computing/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.caict.ac.cn",
+          "title": "量子计算发展态势研究报告",
+          "url": "https://www.caict.ac.cn/kxyj/qwfb/ztbg/202609/P020260922681243313589.pdf",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "news.cctv.com",
+          "title": "什么是量子科技？都有哪些应用？一文了解_新闻频道_央视网 ...",
+          "url": "https://news.cctv.com/2025/09/21/ARTIsDIZPQJx7agYgKGXRf93250921.shtml",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.ibm.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.nvidia.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.5,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「量子计算」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "zh-general-raft",
+      "query": "分布式一致性算法",
+      "category": "zh-general",
+      "language": "zh",
+      "latencyMs": 333,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "baike.baidu.com",
+          "title": "分布式（计算机的一种算法）_百度百科",
+          "url": "https://baike.baidu.com/item/分布式/19276232",
+          "onTopic": false,
+          "lowValue": true
+        },
+        {
+          "rank": 2,
+          "host": "javaguide.cn",
+          "title": "分布式系统详解：核心概念、架构演进、典型特征与学习路线",
+          "url": "https://javaguide.cn/distributed-system/distributed-system-intro.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "zhuanlan.zhihu.com",
+          "title": "大白话告你什么是分布式，史上最全详解！ - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/382966178",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.ibm.com",
+          "title": "什么是分布式系统？ - IBM",
+          "url": "https://www.ibm.com/cn-zh/think/topics/distributed-systems",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "developer.aliyun.com",
+          "title": "一文读懂分布式架构知识体系（内含超全核心知识大图）",
+          "url": "https://developer.aliyun.com/article/721007",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "baike.baidu.com",
+          "onTopic": false,
+          "lowValue": true
+        },
+        {
+          "host": "javaguide.cn",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0.2,
+      "onTopicCount5": 1,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 1,
+      "lowValueAt5": 1,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「分布式一致性算法」（已切换到备选引擎）。",
+      "failureScore": 0.5867
+    },
+    {
+      "id": "zh-general-carbon",
+      "query": "碳中和 政策",
+      "category": "zh-general",
+      "language": "zh",
+      "latencyMs": 361,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "carbon.pku.edu.cn",
+          "title": "碳中和研究院",
+          "url": "https://carbon.pku.edu.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.climatechange.cn",
+          "title": "何谓“碳中和”? - Climate Change",
+          "url": "https://www.climatechange.cn/article/2021/1673-1719/1673-1719-17-1-107.shtml",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.ibm.com",
+          "title": "什么是碳中和？| IBM",
+          "url": "https://www.ibm.com/cn-zh/think/topics/carbon-neutral",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "zhuanlan.zhihu.com",
+          "title": "建议收藏！终于有人把碳中和、碳达峰讲明白了！ - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/1916867049549965229",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.gov.cn",
+          "title": "碳达峰碳中和的中国行动_白皮书_中国政府网",
+          "url": "https://www.gov.cn/zhengce/202511/content_7047492.htm",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "carbon.pku.edu.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.climatechange.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.ibm.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": false,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 7,
+      "uniqueSites": 7,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.6667,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「碳中和 政策」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：碳中和 / 政策）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "zh-longtail-raft-paper",
+      "query": "分布式一致性算法 Raft 论文",
+      "category": "zh-longtail",
+      "language": "mixed",
+      "latencyMs": 328,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "baike.baidu.com",
+          "title": "分布式（计算机的一种算法）_百度百科",
+          "url": "https://baike.baidu.com/item/分布式/19276232",
+          "onTopic": false,
+          "lowValue": true
+        },
+        {
+          "rank": 2,
+          "host": "javaguide.cn",
+          "title": "分布式系统详解：核心概念、架构演进、典型特征与学习路线",
+          "url": "https://javaguide.cn/distributed-system/distributed-system-intro.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "zhuanlan.zhihu.com",
+          "title": "大白话告你什么是分布式，史上最全详解！ - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/382966178",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.ibm.com",
+          "title": "什么是分布式系统？ - IBM",
+          "url": "https://www.ibm.com/cn-zh/think/topics/distributed-systems",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "developer.aliyun.com",
+          "title": "一文读懂分布式架构知识体系（内含超全核心知识大图）",
+          "url": "https://developer.aliyun.com/article/721007",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "baike.baidu.com",
+          "onTopic": false,
+          "lowValue": true
+        },
+        {
+          "host": "javaguide.cn",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0.2,
+      "onTopicCount5": 1,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 1,
+      "lowValueAt5": 1,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「分布式一致性算法 Raft 论文」（已切换到备选引擎）。",
+      "failureScore": 0.5867
+    },
+    {
+      "id": "zh-longtail-forbidden-city",
+      "query": "北京 故宫 门票 预约",
+      "category": "zh-longtail",
+      "language": "zh",
+      "latencyMs": 337,
+      "error": null,
+      "count": 3,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.dpm.org.cn",
+          "title": "导览 - 故宫博物院",
+          "url": "https://www.dpm.org.cn/Visit.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "baike.baidu.com",
+          "title": "北京故宫_百度百科",
+          "url": "https://baike.baidu.com/item/北京故宫/345415",
+          "onTopic": true,
+          "lowValue": true
+        },
+        {
+          "rank": 3,
+          "host": "baike.baidu.com",
+          "title": "北京故宫博物院_百度百科",
+          "url": "https://baike.baidu.com/item/北京故宫博物院/8663390",
+          "onTopic": true,
+          "lowValue": true
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.dpm.org.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "baike.baidu.com",
+          "onTopic": true,
+          "lowValue": true
+        },
+        {
+          "host": "baike.baidu.com",
+          "onTopic": true,
+          "lowValue": true
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 3,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 2,
+      "lowValueAt5": 2,
+      "uniqueHosts": 2,
+      "uniqueSites": 2,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.6667,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「北京 故宫 门票 预约」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：北京 / 故宫 / 门票 / 预约）。",
+      "failureScore": 0.1333
+    },
+    {
+      "id": "zh-longtail-asian-games",
+      "query": "杭州 亚运会 开幕式 导演",
+      "category": "zh-longtail",
+      "language": "zh",
+      "latencyMs": 333,
+      "error": null,
+      "count": 2,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "zhuanlan.zhihu.com",
+          "title": "历届亚运会：举办时间、地点、奖牌榜一览 - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/657972904",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.xinhuanet.com",
+          "title": "亚运会丨综述：中国十二连冠 亚洲新星闪耀 赛事组织混乱",
+          "url": "https://www.xinhuanet.com/20261004/1cb3b44c50f84a299de22b86c3215021/c.html",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.xinhuanet.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 2,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 2,
+      "uniqueSites": 2,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.25,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「杭州 亚运会 开幕式 导演」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：杭州 / 亚运会 / 开幕式 / 导演）。",
+      "failureScore": 0
+    },
+    {
+      "id": "mixed-howto-python-dt",
+      "query": "如何用 Python 实现决策树",
+      "category": "mixed-howto",
+      "language": "mixed",
+      "latencyMs": 309,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "dict.revised.moe.edu.tw",
+          "title": "< 如何 : ㄖㄨˊ ㄏㄜˊ >辭典檢視 - 教育部《重編國語辭典修訂本 ...",
+          "url": "https://dict.revised.moe.edu.tw/dictView.jsp?ID=136356&la=0&powerMode=0",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.zhihu.com",
+          "title": "张悬《如何》歌词解析？ - 知乎",
+          "url": "https://www.zhihu.com/question/46278480",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.sohu.com",
+          "title": "普通人如何一年内赚到 100 万？18个搞钱建议，还是挺科学的",
+          "url": "https://www.sohu.com/a/769479128_121124376",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "baike.baidu.com",
+          "title": "如何（2012年张悬演唱歌曲）_百度百科",
+          "url": "https://baike.baidu.com/item/如何/846281",
+          "onTopic": false,
+          "lowValue": true
+        },
+        {
+          "rank": 5,
+          "host": "www.hanyuguoxue.com",
+          "title": "如何（rú hé）- 如何的意思与解释 | 汉语国学",
+          "url": "https://www.hanyuguoxue.com/cidian/ci-1d567bd1e1",
+          "onTopic": false,
+          "lowValue": true
+        }
+      ],
+      "top3": [
+        {
+          "host": "dict.revised.moe.edu.tw",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.sohu.com",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0.2,
+      "onTopicCount5": 1,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 2,
+      "uniqueHosts": 7,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「如何用 Python 实现决策树」（已切换到备选引擎）。",
+      "failureScore": 0.52
+    },
+    {
+      "id": "mixed-howto-node-docs",
+      "query": "Node.js 中文 文档",
+      "category": "mixed-howto",
+      "language": "mixed",
+      "latencyMs": 284,
+      "error": null,
+      "count": 6,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "docs.nodejs.cn",
+          "title": "关于本文档 | Node.js 26.13.1 中文文档",
+          "url": "https://docs.nodejs.cn/documentation.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.w3cschool.cn",
+          "title": "NodeJS中文文档_w3cschool教程",
+          "url": "https://www.w3cschool.cn/nodejsdoc/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "node.org.cn",
+          "title": "关于本文档 | Node.js v26.0.0 文档 - Node.js 运行环境",
+          "url": "https://node.org.cn/api/documentation.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "docs.nodejs.cn",
+          "title": "首页 | Node.js 26.15.0 中文文档",
+          "url": "https://docs.nodejs.cn/index.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "nodejs.cn",
+          "title": "Node.js 中文网",
+          "url": "https://nodejs.cn/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "docs.nodejs.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.w3cschool.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "node.org.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 4,
+      "uniqueSites": 3,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「Node.js 中文 文档」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "mixed-howto-git-rebase",
+      "query": "Git rebase 和 merge 区别",
+      "category": "mixed-howto",
+      "language": "mixed",
+      "latencyMs": 319,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "juejin.cn",
+          "title": "深入解析 git merge 和 git rebase 的区别",
+          "url": "https://juejin.cn/post/7577663384423104563",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "blog.csdn.net",
+          "title": "Git：Rebase和Merge之间的区别，看完这篇文章你就懂了！",
+          "url": "https://blog.csdn.net/xishining/article/details/115152823",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "zhuanlan.zhihu.com",
+          "title": "Git：图解 merge 和 rebase 的区别 - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/686538265",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "cloud.tencent.com",
+          "title": "git的rebase和merge有什么区别，两张图带你搞明白",
+          "url": "https://cloud.tencent.com/developer/article/2450000",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "developer.aliyun.com",
+          "title": "Git合并选Rebase还是Merge？弄懂这3点，从此不再纠结",
+          "url": "https://developer.aliyun.com/article/1679801",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "juejin.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "blog.csdn.net",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 5,
+      "uniqueSites": 5,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「Git rebase 和 merge 区别」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "en-ml-tutorial",
+      "query": "machine learning tutorial",
+      "category": "en",
+      "language": "en",
+      "latencyMs": 320,
+      "error": null,
+      "count": 7,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.tutorialspoint.com",
+          "title": "Machine Learning (ML) Tutorial - Online Tutorials Library",
+          "url": "https://www.tutorialspoint.com/machine_learning/index.htm",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.geeksforgeeks.org",
+          "title": "Machine Learning Tutorial - GeeksforGeeks",
+          "url": "https://www.geeksforgeeks.org/machine-learning/machine-learning-tutorial/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "cdn.gecacademy.cn",
+          "title": "Machine Learning Tutorial - GEC Academy",
+          "url": "https://cdn.gecacademy.cn/oa/upload/2021-09-28 11-54-57-Machine Learning Tutorial.pdf",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.w3schools.com",
+          "title": "Python Machine Learning - W3Schools",
+          "url": "https://www.w3schools.com/python/python_ml_getting_started.asp",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "github.com",
+          "title": "Machine Learning for Beginners - A Curriculum - GitHub",
+          "url": "https://github.com/microsoft/ML-For-Beginners",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.tutorialspoint.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.geeksforgeeks.org",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "cdn.gecacademy.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": false,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": []
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「machine learning tutorial」。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "en-oauth-pkce",
+      "query": "OAuth 2.0 PKCE flow explained",
+      "category": "en",
+      "language": "en",
+      "latencyMs": 306,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "oauth.net",
+          "title": "OAuth 2.0 — OAuth",
+          "url": "https://oauth.net/2/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "learn.microsoft.com",
+          "title": "Configure OAuth 2.0 authentication | Microsoft Learn",
+          "url": "https://learn.microsoft.com/en-us/plugins/plugin-authentication-oauth",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "auth0.com",
+          "title": "What is OAuth 2.0? Definition & Examples | Auth0",
+          "url": "https://auth0.com/intro-to-iam/what-is-oauth-2",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "oauth.net",
+          "title": "OAuth — The Open Standard for Authorization",
+          "url": "https://oauth.net/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "datatracker.ietf.org",
+          "title": "Web Authorization Protocol (oauth)",
+          "url": "https://datatracker.ietf.org/wg/oauth/about/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "oauth.net",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "learn.microsoft.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "auth0.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 7,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.5,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": [
+          "no-exact-hit",
+          "generic-drift"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「OAuth 2.0 PKCE flow explained」（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）。",
+      "failureScore": 0
+    },
+    {
+      "id": "en-rust-borrow",
+      "query": "rust borrow checker lifetime",
+      "category": "en",
+      "language": "en",
+      "latencyMs": 309,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "doc.rust-lang.org",
+          "title": "The Rust Programming Language",
+          "url": "https://doc.rust-lang.org/stable/book/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.runoob.com",
+          "title": "Rust 教程 | 菜鸟教程",
+          "url": "https://www.runoob.com/rust/rust-tutorial.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.w3schools.com",
+          "title": "Rust Tutorial - W3Schools",
+          "url": "https://www.w3schools.com/rust/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "rust.facepunch.com",
+          "title": "Rust - Explore, Build and Survive",
+          "url": "https://rust.facepunch.com/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "store.steampowered.com",
+          "title": "Save 50% on Rust on Steam",
+          "url": "https://store.steampowered.com/app/252490/Rust/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "doc.rust-lang.org",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.runoob.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.w3schools.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 5,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.3333,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": [
+          "no-exact-hit",
+          "generic-drift"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「rust borrow checker lifetime」（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）。",
+      "failureScore": 0
+    },
+    {
+      "id": "en-fragile-react-cleanup",
+      "query": "react useEffect cleanup function",
+      "category": "en-fragile",
+      "language": "en",
+      "latencyMs": 315,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.w3schools.com",
+          "title": "React Tutorial - W3Schools",
+          "url": "https://www.w3schools.com/react/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.runoob.com",
+          "title": "React 教程 | 菜鸟教程",
+          "url": "https://www.runoob.com/react/react-tutorial.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "react.dev",
+          "title": "Quick Start – React",
+          "url": "https://react.dev/learn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "github.com",
+          "title": "GitHub - react/react: The library for web and native user interfaces.",
+          "url": "https://github.com/react/react",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "legacy.reactjs.org",
+          "title": "React – A JavaScript library for building user interfaces",
+          "url": "https://legacy.reactjs.org/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.w3schools.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.runoob.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "react.dev",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 5,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.25,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": [
+          "no-exact-hit",
+          "generic-drift"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「react useEffect cleanup function」（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）。",
+      "failureScore": 0
+    },
+    {
+      "id": "en-fragile-node-eventloop",
+      "query": "Node.js 事件循环 原理",
+      "category": "en-fragile",
+      "language": "mixed",
+      "latencyMs": 282,
+      "error": null,
+      "count": 7,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "nodejs.cn",
+          "title": "Node.js 中文网",
+          "url": "https://nodejs.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.nodejs.com.cn",
+          "title": "Node.js 中文网",
+          "url": "https://www.nodejs.com.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.runoob.com",
+          "title": "Node.js 教程 | 菜鸟教程",
+          "url": "https://www.runoob.com/nodejs/nodejs-tutorial.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "node.org.cn",
+          "title": "Node.js — 在任何地方运行 JavaScript - Node.js 运行环境",
+          "url": "https://node.org.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "nodejs.org",
+          "title": "Node.js — 在任何地方运行 JavaScript",
+          "url": "https://nodejs.org/zh-cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "nodejs.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.nodejs.com.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.runoob.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.5,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「Node.js 事件循环 原理」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "en-fragile-asyncio-timeout",
+      "query": "python asyncio timeout",
+      "category": "en-fragile",
+      "language": "en",
+      "latencyMs": 324,
+      "error": null,
+      "count": 7,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.python.org",
+          "title": "Download Python | Python.org",
+          "url": "https://www.python.org/downloads/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.jetbrains.com",
+          "title": "PyCharm：适用于您和您的智能体的 Python IDE - JetBrains",
+          "url": "https://www.jetbrains.com/zh-cn/pycharm/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.runoob.com",
+          "title": "Python 基础教程 | 菜鸟教程",
+          "url": "https://www.runoob.com/python/python-tutorial.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "docs.python.org",
+          "title": "Python 3.15 documentation",
+          "url": "https://docs.python.org/zh-cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.python.org",
+          "title": "Welcome to Python.org",
+          "url": "https://www.python.org/",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.python.org",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.jetbrains.com",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "host": "www.runoob.com",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0.2,
+      "onTopicCount5": 1,
+      "goldHitAt3": false,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 5,
+      "uniqueSites": 4,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": [
+          "no-exact-hit",
+          "generic-drift"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「python asyncio timeout」（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）。",
+      "failureScore": 0.72
+    },
+    {
+      "id": "en-fragile-typescript-async",
+      "query": "typescript async function return type",
+      "category": "en-fragile",
+      "language": "en",
+      "latencyMs": 334,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "nodejs.org",
+          "title": "Introduction to TypeScript | Node.js Learn",
+          "url": "https://nodejs.org/learn/typescript/introduction",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.runoob.com",
+          "title": "TypeScript 教程 | 菜鸟教程",
+          "url": "https://www.runoob.com/typescript/ts-tutorial.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.typescriptlang.org",
+          "title": "The starting point for learning TypeScript",
+          "url": "https://www.typescriptlang.org/docs/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "github.com",
+          "title": "GitHub - microsoft/TypeScript: TypeScript is a superset of JavaScript ...",
+          "url": "https://github.com/microsoft/TypeScript",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.w3schools.com",
+          "title": "TypeScript Tutorial - W3Schools",
+          "url": "https://www.w3schools.com/typescript/index.php",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "nodejs.org",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.runoob.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.typescriptlang.org",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.25,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": [
+          "no-exact-hit",
+          "generic-drift"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「typescript async function return type」（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）。",
+      "failureScore": 0
+    },
+    {
+      "id": "en-fragile-hyphen-model",
+      "query": "GLM-5 model release",
+      "category": "en-fragile",
+      "language": "en",
+      "latencyMs": 315,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "docs.bigmodel.cn",
+          "title": "GLM-5.4 - 智谱AI开放文档",
+          "url": "https://docs.bigmodel.cn/cn/guide/models/glm-5.4",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "zcode.z.ai",
+          "title": "ZCode | Z.ai 官方 GLM-5.4 Agent Harness",
+          "url": "https://zcode.z.ai/cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "glm-5.org",
+          "title": "GLM 5：智谱AI 745B大模型 | 200K上下文、API接入与使用指南",
+          "url": "https://glm-5.org/zh/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "docs.bigmodel.cn",
+          "title": "GLM-5.1 - 智谱AI开放文档",
+          "url": "https://docs.bigmodel.cn/cn/guide/models/text/glm-5.1",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "baike.baidu.com",
+          "title": "GLM系列_百度百科",
+          "url": "https://baike.baidu.com/item/GLM系列/67944630",
+          "onTopic": true,
+          "lowValue": true
+        }
+      ],
+      "top3": [
+        {
+          "host": "docs.bigmodel.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "zcode.z.ai",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "glm-5.org",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 1,
+      "uniqueHosts": 7,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": []
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「GLM-5 model release」。",
+      "failureScore": 0
+    },
+    {
+      "id": "weather-beijing",
+      "query": "北京天气",
+      "category": "weather-true",
+      "language": "zh",
+      "latencyMs": 333,
+      "error": null,
+      "count": 4,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.tianqi.com",
+          "title": "【北京天气预报】北京天气预报一周,北京天气预报15天,30天 ...",
+          "url": "https://www.tianqi.com/beijing/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.weather.com.cn",
+          "title": "北京天气预报,北京7天天气预报,北京15天天气预报,北京天气查询",
+          "url": "https://www.weather.com.cn/weather/101010100.shtml",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.tianqi.com",
+          "title": "北京 天气预报15天",
+          "url": "https://www.tianqi.com/beijing/15",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.nmc.cn",
+          "title": "北京-天气预报",
+          "url": "http://www.nmc.cn/publish/forecast/ABJ/beijing.html",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.tianqi.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.weather.com.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.tianqi.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 4,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 3,
+      "uniqueSites": 3,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「北京天气」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "weather-shanghai-tomorrow",
+      "query": "上海 明天 温度",
+      "category": "weather-true",
+      "language": "zh",
+      "latencyMs": 771,
+      "error": null,
+      "count": 4,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.tianqi.com",
+          "title": "【上海天气预报】上海天气预报一周,上海天气预报15天,30天 ...",
+          "url": "https://www.tianqi.com/shanghai/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.weather.com.cn",
+          "title": "上海天气预报,上海7天天气预报,上海15天天气预报,上海天气查询",
+          "url": "https://www.weather.com.cn/weather/101020100.shtml",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.nmc.cn",
+          "title": "上海-天气预报",
+          "url": "https://www.nmc.cn/publish/forecast/ASH/shanghai.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.tianqi.com",
+          "title": "上海天气预报30天_上海天气预报30天查询_上海天气预报一个 ...",
+          "url": "https://www.tianqi.com/shanghai/30/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.tianqi.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.weather.com.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.nmc.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 4,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 3,
+      "uniqueSites": 3,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「上海天气」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "weather-hangzhou-aqi",
+      "query": "杭州 空气质量",
+      "category": "weather-true",
+      "language": "zh",
+      "latencyMs": 316,
+      "error": null,
+      "count": 6,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.tianqi.com",
+          "title": "杭州 天气预报15天",
+          "url": "https://www.tianqi.com/hangzhou/15/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.weather.com.cn",
+          "title": "【杭州天气】杭州40天天气预报,杭州更长预报,杭州天气日历 ...",
+          "url": "https://www.weather.com.cn/weather40d/101210101.shtml",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.hzqx.cn",
+          "title": "杭州气象",
+          "url": "https://www.hzqx.cn/pc/hztq/",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.tianqi.com",
+          "title": "杭州天气预报30天_杭州天气预报30天查询_杭州天气预报一个 ...",
+          "url": "https://www.tianqi.com/hangzhou/30/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.weather.com.cn",
+          "title": "杭州天气预报,杭州7天天气预报,杭州15天天气预报,杭州天气查询",
+          "url": "https://www.weather.com.cn/weather/101210101.shtml",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.tianqi.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.weather.com.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.hzqx.cn",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0.8,
+      "onTopicCount5": 4,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 4,
+      "uniqueSites": 4,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「杭州天气」（已切换到备选引擎）。",
+      "failureScore": 0.18
+    },
+    {
+      "id": "weather-chengdu-rain",
+      "query": "成都 今天 会下雨吗",
+      "category": "weather-true",
+      "language": "zh",
+      "latencyMs": 321,
+      "error": null,
+      "count": 5,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.tianqi.com",
+          "title": "【成都天气预报】成都天气预报一周,成都天气预报15天,30天 ...",
+          "url": "https://www.tianqi.com/chengdu/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.weather.com.cn",
+          "title": "成都天气预报,成都7天天气预报,成都15天天气预报,成都天气查询",
+          "url": "https://www.weather.com.cn/weather/101270101.shtml",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "m.nmc.cn",
+          "title": "成都天气",
+          "url": "https://m.nmc.cn/publish/forecast/ASC/chengdu.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.tianqi.com",
+          "title": "成都 天气预报15天",
+          "url": "https://www.tianqi.com/chengdu/15/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.nmc.cn",
+          "title": "成都-天气预报",
+          "url": "http://www.nmc.cn/publish/forecast/ASC/chengdu.html",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.tianqi.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.weather.com.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "m.nmc.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 4,
+      "uniqueSites": 3,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.6,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「成都天气」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "weather-false-child-movie",
+      "query": "天气之子 电影",
+      "category": "weather-false",
+      "language": "zh",
+      "latencyMs": 345,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.iqiyi.com",
+          "title": "《天气之子》电影完整版-高清正版在线观看-爱奇艺",
+          "url": "https://www.iqiyi.com/v_19rueobmj8.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "m.v.qq.com",
+          "title": "天气之子_电影_高清完整版视频在线观看_腾讯视频",
+          "url": "https://m.v.qq.com/x/m/play?cid=mzc00200fk7ihvs",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.le.com",
+          "title": "天气之子 - 在线观看 - 电影 - 乐视视频",
+          "url": "https://www.le.com/ptv/vplay/67927834.html?ref=datail",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.iqiyi.com",
+          "title": "天气之子 - 爱奇艺",
+          "url": "https://www.iqiyi.com/search/天气之子",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "baike.baidu.com",
+          "title": "天气之子（日本2019年新海诚执导的动画爱情电影）_百度百科",
+          "url": "https://baike.baidu.com/item/天气之子/23203347",
+          "onTopic": true,
+          "lowValue": true
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.iqiyi.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "m.v.qq.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.le.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": false,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 1,
+      "uniqueHosts": 7,
+      "uniqueSites": 7,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.75,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「天气之子 电影」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：天气之子 / 电影）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "weather-false-typhoon-fighter",
+      "query": "台风 战机",
+      "category": "weather-false",
+      "language": "zh",
+      "latencyMs": 330,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "taifengshuo.com",
+          "title": "全球热带气旋实时路径 - 台风说",
+          "url": "https://taifengshuo.com/global",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "typhoon.weather.com.cn",
+          "title": "台风路径 - weather.com.cn",
+          "url": "http://typhoon.weather.com.cn/typhoon_new/typhoon_new.shtml",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "typhoon.slt.zj.gov.cn",
+          "title": "实时台风路径",
+          "url": "https://typhoon.slt.zj.gov.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "typhoon.nmc.cn",
+          "title": "中央气象台台风网",
+          "url": "http://typhoon.nmc.cn/web.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "tf.tianqi.com",
+          "title": "台风实时路径_最新台风路径图-天气网",
+          "url": "https://tf.tianqi.com/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "taifengshuo.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "typhoon.weather.com.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "typhoon.slt.zj.gov.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": false,
+      "forbidHits": 1,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 7,
+      "uniqueSites": 7,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.2,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「台风 战机」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：台风 / 战机）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "weather-false-aqi-standard",
+      "query": "空气质量 标准",
+      "category": "weather-false",
+      "language": "zh",
+      "latencyMs": 353,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.iqair.cn",
+          "title": "实时空气质量地图 | IQAir 中国",
+          "url": "https://www.iqair.cn/cn/air-quality-map",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.aqistudy.cn",
+          "title": "PM2.5实时查询｜空气质量指数AQI历史数据｜全国城市空气 ...",
+          "url": "https://www.aqistudy.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "waqi.info",
+          "title": "世界空气污染: 实时空气质量指数 - WAQI.info",
+          "url": "https://waqi.info/cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.aqi.in",
+          "title": "AQI : 实时空气质量指数 | 空气污染水平",
+          "url": "https://www.aqi.in/cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.cnemc.cn",
+          "title": "CNEMC - 中国环境监测总站",
+          "url": "https://www.cnemc.cn/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.iqair.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.aqistudy.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "waqi.info",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": false,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.5,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「空气质量 标准」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：空气质量 / 标准）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "weather-false-temperature-sensor",
+      "query": "温度传感器 原理",
+      "category": "weather-false",
+      "language": "zh",
+      "latencyMs": 310,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "zhuanlan.zhihu.com",
+          "title": "温度传感器原理不懂？看这一文就够了，几分钟帮你搞定",
+          "url": "https://zhuanlan.zhihu.com/p/542888200",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.wika.cn",
+          "title": "温度传感器探头系列产品 - WIKA 威卡",
+          "url": "https://www.wika.cn/zh-cn/lp_temperature_sensors.WIKA",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "blog.csdn.net",
+          "title": "【常用传感器】DS18B20温度传感器原理详解及例程代码 ...",
+          "url": "https://blog.csdn.net/as480133937/article/details/112604303",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "zhuanlan.zhihu.com",
+          "title": "温度传感器分类及工作原理介绍 - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/62344915",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "blog.csdn.net",
+          "title": "什么是温度传感器？温度传感器原理是什么？一文带你全部搞 ...",
+          "url": "https://blog.csdn.net/daocaokafei/article/details/124809416",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.wika.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "blog.csdn.net",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.75,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「温度传感器 原理」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：温度传感器 / 原理）。",
+      "failureScore": 0
+    },
+    {
+      "id": "site-zhihu-dt",
+      "query": "site:zhihu.com 决策树",
+      "category": "operator-site",
+      "language": "mixed",
+      "latencyMs": 331,
+      "error": null,
+      "count": 2,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "zhuanlan.zhihu.com",
+          "title": "一文看懂决策树（Decision Tree） - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/133838427",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "zhuanlan.zhihu.com",
+          "title": "【非常详细】通俗易懂的讲解决策树（Decision Tree）",
+          "url": "https://zhuanlan.zhihu.com/p/197476119",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 2,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 1,
+      "uniqueSites": 1,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「site:zhihu.com 决策树」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "site-csdn-rust",
+      "query": "site:csdn.net Rust 所有权",
+      "category": "operator-site",
+      "language": "mixed",
+      "latencyMs": 292,
+      "error": null,
+      "count": 1,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "rusttutorial.org",
+          "title": "Rust 所有权 | Rust 教程",
+          "url": "https://rusttutorial.org/zh-cn/ownership/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "rusttutorial.org",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 1,
+      "goldHitAt3": false,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 1,
+      "uniqueSites": 1,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.75,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「site:csdn.net Rust 所有权」（已切换到备选引擎）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "site-github-async",
+      "query": "site:github.com tokio spawn",
+      "category": "operator-site",
+      "language": "en",
+      "latencyMs": 389,
+      "error": null,
+      "count": 1,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "blog.csdn.net",
+          "title": "rust语言tokio库spawn, blocking_spawn等的使用 - CSDN博客",
+          "url": "https://blog.csdn.net/weixin_42152531/article/details/138306719",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "blog.csdn.net",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 1,
+      "goldHitAt3": false,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 1,
+      "uniqueSites": 1,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.75,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": []
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「site:github.com tokio spawn」。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "fresh-2026-ai-models",
+      "query": "2026 最新 AI 模型",
+      "category": "freshness",
+      "language": "zh",
+      "latencyMs": 519,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.benchleader.com",
+          "title": "AI 大模型排名（2026年12月）：最新模型排行榜 | BenchLeader",
+          "url": "https://www.benchleader.com/zh",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.datalearner.com",
+          "title": "AI大模型排行榜【2026年12月更新】— 实时评测排名 ...",
+          "url": "https://www.datalearner.com/leaderboards",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.hvoyai.com",
+          "title": "AI 模型大全：719 个 AI 模型参数、价格与中转站对比 | 禾维 AI",
+          "url": "https://www.hvoyai.com/models/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "agicto.com",
+          "title": "模型广场 - 1000+主流AI大模型 | AGICTO",
+          "url": "https://agicto.com/model",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "zhuanlan.zhihu.com",
+          "title": "国内外知名大模型及应用——模型/应用维度（2026/12/18）",
+          "url": "https://zhuanlan.zhihu.com/p/670574382",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.benchleader.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.datalearner.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.hvoyai.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": false,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 8,
+      "uniqueSites": 8,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.8571,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「2026 最新 AI 模型」（已切换到备选引擎）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "fresh-today-news",
+      "query": "今天 新闻",
+      "category": "freshness",
+      "language": "zh",
+      "latencyMs": 322,
+      "error": null,
+      "count": 4,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.thepaper.cn",
+          "title": "时事新闻_最新时事要闻_澎湃新闻",
+          "url": "https://www.thepaper.cn/channel_25950",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "news.cctv.com",
+          "title": "中国新闻_央视网 (cctv.com)",
+          "url": "https://news.cctv.com/china/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "news.qq.com",
+          "title": "腾讯网-要闻",
+          "url": "https://news.qq.com/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "tv.cctv.cn",
+          "title": "CCTV-13新闻频道高清直播_CCTV节目官网_央视网",
+          "url": "https://tv.cctv.cn/live/cctv13/index.shtml",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.thepaper.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "news.cctv.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "news.qq.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 4,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 4,
+      "uniqueSites": 4,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.5,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「今天 新闻」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "fresh-2026-node",
+      "query": "Node.js 24 release notes",
+      "category": "freshness",
+      "language": "en",
+      "latencyMs": 301,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "github.com",
+          "title": "GitHub - nodejs/node: Node.js JavaScript runtime · GitHub",
+          "url": "https://github.com/nodejs/node",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.runoob.com",
+          "title": "Node.js 教程 | 菜鸟教程",
+          "url": "https://www.runoob.com/nodejs/nodejs-tutorial.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "nodejs.cn",
+          "title": "Node.js 中文网",
+          "url": "https://nodejs.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "nodejs.org",
+          "title": "Download Node.js®",
+          "url": "https://nodejs.org/en/download",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "docs.npmjs.com",
+          "title": "Downloading and installing Node.js and npm - npm Docs",
+          "url": "https://docs.npmjs.com/downloading-and-installing-node-js-and-npm",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "github.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.runoob.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "nodejs.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 7,
+      "uniqueSites": 7,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.5,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": false,
+        "markers": [
+          "no-exact-hit",
+          "generic-drift"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「Node.js 24 release notes」（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）。",
+      "failureScore": 0
+    },
+    {
+      "id": "fresh-2026-midyear",
+      "query": "2026年 全国 高考 分数线",
+      "category": "freshness",
+      "language": "zh",
+      "latencyMs": 285,
+      "error": null,
+      "count": 2,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.stats.gov.cn",
+          "title": "国家统计局关于2026年粮食产量数据的公告 - 国家统计局",
+          "url": "https://www.stats.gov.cn/sj/zxfb/202612/t20261211_1966059.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.gov.cn",
+          "title": "2026年全国两会_中国政府网",
+          "url": "https://www.gov.cn/zhuanti/2026qglh/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.stats.gov.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.gov.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 2,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 2,
+      "uniqueSites": 2,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.3333,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「2026年 全国 高考 分数线」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "nav-python-download",
+      "query": "Python 官网 下载",
+      "category": "navigational",
+      "language": "mixed",
+      "latencyMs": 302,
+      "error": null,
+      "count": 2,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "docs.python.org",
+          "title": "下载 — Python 3.15.3 文档",
+          "url": "https://docs.python.org/zh-cn/3/download.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "apps.microsoft.com",
+          "title": "Python 3.13 - Windows官方下载 | 微软应用商店 | Microsoft Store",
+          "url": "https://apps.microsoft.com/detail/9pnrbtzxmb4z?hl=zh-CN&gl=CN",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "docs.python.org",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "apps.microsoft.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 2,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 2,
+      "uniqueSites": 2,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「Python 官网 下载」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "nav-vscode",
+      "query": "VS Code 下载",
+      "category": "navigational",
+      "language": "mixed",
+      "latencyMs": 283,
+      "error": null,
+      "count": 7,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "blog.csdn.net",
+          "title": "超详细 VS Code 安装教程（Windows/macOS/Linux），附 ...",
+          "url": "https://blog.csdn.net/m0_59559215/article/details/158886336",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "developer.aliyun.com",
+          "title": "Visual Studio Code (VS Code) 超详细下载安装 + 中文设置 ...",
+          "url": "https://developer.aliyun.com/article/1687370",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "visualstudio.microsoft.com",
+          "title": "Visual Studio & VS Code Downloads for Windows, Mac, Linux",
+          "url": "https://visualstudio.microsoft.com/zh-hans/downloads/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "blog.csdn.net",
+          "title": "VS Code 安装_vscode官网-CSDN博客",
+          "url": "https://blog.csdn.net/weixin_45210565/article/details/140234071",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "code.visualstudio.com",
+          "title": "Visual Studio Code - Build what comes next",
+          "url": "https://code.visualstudio.com/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "blog.csdn.net",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "developer.aliyun.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "visualstudio.microsoft.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 5,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「VS Code 下载」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "nav-chrome",
+      "query": "Chrome 浏览器 下载",
+      "category": "navigational",
+      "language": "zh",
+      "latencyMs": 286,
+      "error": null,
+      "count": 5,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "blog.csdn.net",
+          "title": "Chrome（谷歌浏览器）国内下载地址-CSDN博客",
+          "url": "https://blog.csdn.net/Vex2une/article/details/165005426",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "zhuanlan.zhihu.com",
+          "title": "在国内下载Google Chrome浏览器 - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/611187520",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "support.google.cn",
+          "title": "下载和安装 Google Chrome",
+          "url": "https://support.google.cn/chrome/answer/95346?hl=zh-Hans",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "pc.qq.com",
+          "title": "【谷歌浏览器 稳定版下载】2026年最新官方正式版谷歌浏览器 ...",
+          "url": "https://pc.qq.com/detail/18/detail_21258.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "blog.csdn.net",
+          "title": "Chrome浏览器下载安装完整指南：官方正版获取+设置优化 ...",
+          "url": "https://blog.csdn.net/Frag0ut/article/details/170743337",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "blog.csdn.net",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "support.google.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 4,
+      "uniqueSites": 4,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.75,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「Chrome 浏览器 下载」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "nav-nodejs",
+      "query": "Node.js 官方 网站",
+      "category": "navigational",
+      "language": "mixed",
+      "latencyMs": 321,
+      "error": null,
+      "count": 7,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.runoob.com",
+          "title": "Node.js 教程 | 菜鸟教程",
+          "url": "https://www.runoob.com/nodejs/nodejs-tutorial.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "nodejs.cn",
+          "title": "Node.js 中文网 — 下载 Node.js®",
+          "url": "https://nodejs.cn/en/download/prebuilt-installer",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.nodejs.com.cn",
+          "title": "Node.js 中文网",
+          "url": "https://www.nodejs.com.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "nodejs.cn",
+          "title": "Node.js 中文网",
+          "url": "https://nodejs.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "node.org.cn",
+          "title": "Node.js — 在任何地方运行 JavaScript - Node.js 运行环境",
+          "url": "https://node.org.cn/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.runoob.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "nodejs.cn",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.nodejs.com.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「Node.js 官方 网站」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "nav-docker-desktop",
+      "query": "Docker Desktop 下载",
+      "category": "navigational",
+      "language": "mixed",
+      "latencyMs": 342,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "blog.csdn.net",
+          "title": "Windows 系统 Docker Desktop 下载与安装详细教程（含网 ...",
+          "url": "https://blog.csdn.net/weixin_61769251/article/details/153577108",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "apps.microsoft.com",
+          "title": "Docker Desktop - Windows官方下载 | 微软应用商店 ...",
+          "url": "https://apps.microsoft.com/detail/xp8cbj40xlbwkx?hl=zh-CN&gl=CN",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "docs.dockerd.com.cn",
+          "title": "在 Windows 上安装 Docker Desktop | 容器教程",
+          "url": "https://docs.dockerd.com.cn/desktop/setup/install/windows-install/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "developer.aliyun.com",
+          "title": "【2026实测】Docker Desktop下载、安装、汉化、配置教程 ...",
+          "url": "https://developer.aliyun.com/article/1776292",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.docker.com",
+          "title": "Docker Desktop: The #1 Containerization Tool for Developers | Docker",
+          "url": "https://www.docker.com/products/docker-desktop/",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "blog.csdn.net",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "apps.microsoft.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "docs.dockerd.com.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": false,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 5,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「Docker Desktop 下载」（已切换到备选引擎）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "def-what-is-ml",
+      "query": "什么是机器学习",
+      "category": "definition",
+      "language": "zh",
+      "latencyMs": 311,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "zhuanlan.zhihu.com",
+          "title": "机器学习入门：什么是机器学习？我们能用它做什么？ - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/16681036931",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.ibm.com",
+          "title": "什么是机器学习？| IBM",
+          "url": "https://www.ibm.com/cn-zh/think/topics/machine-learning",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.redhat.com",
+          "title": "什么是机器学习？ - Red Hat",
+          "url": "https://www.redhat.com/zh-cn/topics/ai/what-is-machine-learning",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "blog.csdn.net",
+          "title": "【机器学习】一文读懂到底什么是机器学习，有什么作用 ...",
+          "url": "https://blog.csdn.net/kenan6545456/article/details/139990438",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "developers.google.cn",
+          "title": "什么是机器学习？ | Machine Learning | Google for Developers",
+          "url": "https://developers.google.cn/machine-learning/intro-to-ml/what-is-ml?hl=zh-cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.ibm.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.redhat.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 7,
+      "uniqueSites": 7,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.6667,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「什么是机器学习」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "def-what-is-llm",
+      "query": "什么是 大模型",
+      "category": "definition",
+      "language": "zh",
+      "latencyMs": 326,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.zhihu.com",
+          "title": "“什么是什么是什么”的两种理解：“【什么是什么】是什么 ...",
+          "url": "https://www.zhihu.com/question/365088429",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "blog.csdn.net",
+          "title": "什么是大模型？一文读懂大模型的基本概念（非常详细）零 ...",
+          "url": "https://blog.csdn.net/leah126/article/details/139140426",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "www.zidianwang.cn",
+          "title": "什么是什么意思|什么的拼音|什么怎么读|什么解释 - 汉语词典",
+          "url": "https://www.zidianwang.cn/cidian/4EC04E48.html",
+          "onTopic": false,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "zhuanlan.zhihu.com",
+          "title": "一文搞清楚大模型到底是什么？附国内外知名大模型及240余 ...",
+          "url": "https://zhuanlan.zhihu.com/p/1966910184287863166",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "www.datalearner.com",
+          "title": "AI大模型排行榜【2026年12月更新】— 实时评测排名 ...",
+          "url": "https://www.datalearner.com/leaderboards",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "blog.csdn.net",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.zidianwang.cn",
+          "onTopic": false,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 0.8,
+      "onTopicCount5": 4,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 8,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.25,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「什么是 大模型」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：什么是 / 大模型）。",
+      "failureScore": 0.18
+    },
+    {
+      "id": "def-what-is-tcp",
+      "query": "TCP 三次握手 原理",
+      "category": "definition",
+      "language": "mixed",
+      "latencyMs": 247,
+      "error": null,
+      "count": 3,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "blog.csdn.net",
+          "title": "TCP协议详解 (史上最全)-CSDN博客",
+          "url": "https://blog.csdn.net/crazymakercircle/article/details/114527369",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "blog.csdn.net",
+          "title": "一文详解TCP协议 [图文并茂, 明了易懂]-CSDN博客",
+          "url": "https://blog.csdn.net/m0_70094411/article/details/144410381",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "zhuanlan.zhihu.com",
+          "title": "网络原理：史上最全tcp/ip协议详解 - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/707262573",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "blog.csdn.net",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "blog.csdn.net",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 3,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 2,
+      "uniqueSites": 2,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.5,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「TCP 三次握手 原理」（已切换到备选引擎）。",
+      "failureScore": 0
+    },
+    {
+      "id": "def-what-is-rag",
+      "query": "RAG 检索增强生成 原理",
+      "category": "definition",
+      "language": "mixed",
+      "latencyMs": 264,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "blog.csdn.net",
+          "title": "RAG检索增强生成原理详解（2026）：Embedding、向量库 ...",
+          "url": "https://blog.csdn.net/2302_80680525/article/details/170145264",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "bbs.huaweicloud.com",
+          "title": "检索增强生成（RAG）技术深度解析：原理、架构与实战代码",
+          "url": "https://bbs.huaweicloud.com/blogs/480531",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "developer.aliyun.com",
+          "title": "RAG 检索增强生成详解：从原理、架构到企业知识库落地全 ...",
+          "url": "https://developer.aliyun.com/article/1779591",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "cloud.tencent.com",
+          "title": "一文彻底搞懂 RAG（检索增强生成）：原理、流程与架构演进 ...",
+          "url": "https://cloud.tencent.com/developer/article/2718062",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "blog.csdn.net",
+          "title": "【2026最新版收藏向】RAG检索增强生成全解析：从原理 ...",
+          "url": "https://blog.csdn.net/Z987421/article/details/162783431",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "blog.csdn.net",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "bbs.huaweicloud.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "developer.aliyun.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": false,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 5,
+      "uniqueSites": 5,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.6667,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「RAG 检索增强生成 原理」（已切换到备选引擎）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "cmp-dt-rf",
+      "query": "决策树 随机森林 区别",
+      "category": "comparison",
+      "language": "zh",
+      "latencyMs": 327,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "zhuanlan.zhihu.com",
+          "title": "随机森林详解（从决策树理解随机森林） - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/471494060",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.cnblogs.com",
+          "title": "【机器学习入门】7.4 随机森林：一文吃透随机森林——从 ...",
+          "url": "https://www.cnblogs.com/gccbuaa/p/19553880",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "cloud.tencent.com",
+          "title": "一文让你彻底理解随机森林 | 随机森林的关键要点、基本原理 ...",
+          "url": "https://cloud.tencent.com/developer/article/2421005",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.nvidia.cn",
+          "title": "什么是随机森林？ | 数据科学 | NVIDIA 术语表",
+          "url": "https://www.nvidia.cn/glossary/random-forest/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "developers.google.cn",
+          "title": "决策树 | Machine Learning | Google for Developers",
+          "url": "https://developers.google.cn/machine-learning/decision-forests/decision-trees?hl=zh-cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.cnblogs.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "cloud.tencent.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 7,
+      "uniqueSites": 7,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.5,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback",
+          "per-term-merge",
+          "degraded-rebuild"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「决策树 随机森林 区别」（已切换到备选引擎）（引擎把该查询降级成单字，已按词分别搜索并合并：决策树 / 随机森林 / 区别）。",
+      "failureScore": 0
+    },
+    {
+      "id": "cmp-python-java",
+      "query": "Python 和 Java 区别",
+      "category": "comparison",
+      "language": "mixed",
+      "latencyMs": 363,
+      "error": null,
+      "count": 2,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.jetbrains.com",
+          "title": "PyCharm：适用于您和您的智能体的 Python IDE - JetBrains",
+          "url": "https://www.jetbrains.com/zh-cn/pycharm/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "docs.python.org",
+          "title": "Python 教程 — Python 3.15.3 文档",
+          "url": "https://docs.python.org/zh-cn/3/tutorial/index.html",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.jetbrains.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "docs.python.org",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 2,
+      "goldHitAt3": false,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 2,
+      "uniqueSites": 2,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.25,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「Python 和 Java 区别」（已切换到备选引擎）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "cmp-mysql-pg",
+      "query": "MySQL 和 PostgreSQL 区别",
+      "category": "comparison",
+      "language": "mixed",
+      "latencyMs": 227,
+      "error": null,
+      "count": 7,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.mysql.com",
+          "title": "MySQL",
+          "url": "https://www.mysql.com/cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "www.w3schools.com",
+          "title": "MySQL Tutorial - W3Schools",
+          "url": "https://www.w3schools.com/mysql/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "mysql.net.cn",
+          "title": "MySQL 中文网",
+          "url": "https://mysql.net.cn/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "dev.mysql.com",
+          "title": "MySQL :: Download MySQL Installer",
+          "url": "https://dev.mysql.com/downloads/installer/",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "github.com",
+          "title": "MySQL · GitHub",
+          "url": "https://github.com/mysql",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.mysql.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "www.w3schools.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "mysql.net.cn",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": false,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 5,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.3333,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「MySQL 和 PostgreSQL 区别」（已切换到备选引擎）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "cmp-rest-graphql",
+      "query": "REST 和 GraphQL 区别",
+      "category": "comparison",
+      "language": "mixed",
+      "latencyMs": 273,
+      "error": null,
+      "count": 1,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.runoob.com",
+          "title": "RESTful 架构详解 | 菜鸟教程",
+          "url": "https://www.runoob.com/w3cnote/restful-architecture.html",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.runoob.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 1,
+      "goldHitAt3": false,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 1,
+      "uniqueSites": 1,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 0.3333,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「REST 和 GraphQL 区别」（已切换到备选引擎）。",
+      "failureScore": 0.1
+    },
+    {
+      "id": "cmp-tcp-udp",
+      "query": "TCP 和 UDP 的区别",
+      "category": "comparison",
+      "language": "mixed",
+      "latencyMs": 322,
+      "error": null,
+      "count": 8,
+      "top5": [
+        {
+          "rank": 1,
+          "host": "www.openpcap.com",
+          "title": "TCP 和 UDP 的区别：核心差异与选型详解 | openpcap.com",
+          "url": "https://www.openpcap.com/zh/protocols/tcp-vs-udp",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 2,
+          "host": "blog.csdn.net",
+          "title": "TCP与UDP的区别（超详细）_tcp和udp的区别-CSDN博客",
+          "url": "https://blog.csdn.net/weixin_43796685/article/details/104558965",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 3,
+          "host": "zhuanlan.zhihu.com",
+          "title": "面试官：说说UDP和TCP的区别及应用场景 - 知乎",
+          "url": "https://zhuanlan.zhihu.com/p/108579426",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 4,
+          "host": "www.cnblogs.com",
+          "title": "一文搞懂TCP与UDP的区别 - 羊大葱 - 博客园",
+          "url": "https://www.cnblogs.com/lishanyang/p/14889858.html",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "rank": 5,
+          "host": "blog.51cto.com",
+          "title": "【计算机网络】彻底搞懂TCP和UDP的区别（超详细，带 ...",
+          "url": "https://blog.51cto.com/u_1150085/13331682",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "top3": [
+        {
+          "host": "www.openpcap.com",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "blog.csdn.net",
+          "onTopic": true,
+          "lowValue": false
+        },
+        {
+          "host": "zhuanlan.zhihu.com",
+          "onTopic": true,
+          "lowValue": false
+        }
+      ],
+      "onTopicAt5": 1,
+      "onTopicCount5": 5,
+      "goldHitAt3": true,
+      "forbidHits": 0,
+      "lowValueAt3": 0,
+      "lowValueAt5": 0,
+      "uniqueHosts": 6,
+      "uniqueSites": 6,
+      "duplicateCount": 0,
+      "duplicateRate": 0,
+      "snippetCoverage": 1,
+      "topicCoverage": 1,
+      "freshness": null,
+      "engine": {
+        "engine": "bing",
+        "hostEngine": null,
+        "fallback": true,
+        "markers": [
+          "fallback"
+        ]
+      },
+      "status": "本地搜索（HTTP）通过 Bing 搜索「TCP 和 UDP 的区别」（已切换到备选引擎）。",
+      "failureScore": 0
+    }
+  ]
+}
