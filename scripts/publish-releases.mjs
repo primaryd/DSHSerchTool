@@ -3,7 +3,7 @@
 //
 // Usage:
 //   GITHUB_TOKEN=... node scripts/publish-releases.mjs [--dry-run] [--update] [--draft]
-//                                                     [--tag round-9] [--repo owner/repo]
+//                                                     [--tag round-10] [--repo owner/repo]
 //
 // Token: classic PAT with `repo`, or fine-grained PAT with Contents: read/write
 // (Metadata: read). Without a token only --dry-run works.
@@ -37,6 +37,12 @@ const RELEASES = [
     tag: 'round-9',
     name: 'v3.3.0 (round-9) — 专名别名内化与 search_alias 工具',
     file: 'docs/releases/round-9.md',
+    latest: false,
+  },
+  {
+    tag: 'round-10',
+    name: 'v3.3.1 (round-10) — 把 web-search-craft Skill 收进插件仓库',
+    file: 'docs/releases/round-10.md',
     latest: true,
   },
 ]
@@ -48,7 +54,7 @@ Options:
   --dry-run        Preview only; no API write calls (no token required)
   --update         Update the title/body of existing Releases instead of skipping
   --draft          Create new Releases as drafts
-  --tag <tag>      Only process one tag (round-4|round-7|round-8|round-9)
+  --tag <tag>      Only process one tag (round-4|round-7|round-8|round-9|round-10)
   --repo <owner/repo>  Override repository (default: primaryd/DSHSerchTool)
   -h, --help       Show this help`)
 }

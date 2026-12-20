@@ -5,7 +5,7 @@
 
 ## 1. 为什么做这一轮
 
-R8 之后把插件和本机 `web-search-craft` skill（`/root/.dsh/skills/web-search-craft/SKILL.md`）做了对照：
+R8 之后把插件和 `web-search-craft` skill（本仓库 `skills/web-search-craft/SKILL.md`，安装到 `~/.dsh/skills/web-search-craft/`）做了对照：
 
 - `web-search-craft` 的**铁律一**说的是「`A-B` / 带点专名会被搜索引擎拆开，要换成通用写法」，例子正是 `Counter-Strike → CSGO/CS2`、`Node.js → NodeJS`、`Vue.js → Vue3`、`GPT-4 → GPT4`。
 - 这些规则当时只存在于 **agent 的提示词**里：模型读到 skill 才会手动改写；插件本身只在 R7 有问句模板、`C罗→罗纳尔多`、年份/时间词剥离，没有专名别名表。

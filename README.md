@@ -18,12 +18,23 @@
 1. 把插件装进当前 profile：`dsh plugin --profile web add link:/root/DSH/plugins/dsh-web-search-lightpanda`（或手工把 `@local/dsh-web-search-lightpanda` 写进 profile 的 `dependencies` 与 `dsh.profile.bundles`）。**先移除/禁用 `@local/dsh-web-search-playwright`**，否则两个插件会同时 patch `web`。
 2. 插件自带的 `cordis.patch.yml` 已经把 `web.searchProvider` 指向 `lightpanda-search`、`web.fetchProvider` 指向 `lightpanda-article`，重启 DSH（或触发插件热更新）后 AI 的 `web_search` / `web_fetch` 就直接走本插件，无需额外设置。
 3. 如果想手动切换：打开 DSH 的「设置 → 网页搜索与获取设置」，搜索提供方选 **Lightpanda local search (Bing / 360)**（`lightpanda-search`），抓取提供方选 **Lightpanda article text**（`lightpanda-article`）；也可以在 profile 的 `cordis.patch.yml` 里覆盖 `web` 配置。
+4. （推荐）安装配套 Skill：`mkdir -p ~/.dsh/skills && cp -r skills/web-search-craft ~/.dsh/skills/`。它把「先短后长、官方站优先、抓不到时的动作」等判断型规则交给 agent，与插件同仓库维护；不装不影响搜索本身（见下方「配套 Skill」）。
+
+## 配套 Skill：`web-search-craft`
+
+插件的**确定性规则**（别名改写、问句改写、低置信提示、360 调度）在 `index.js` / `aliases.js` 里；**判断型规则**（什么时候该换写法、先短后长、哪些站抓不到、查不到时按什么顺序行动）在配套 Skill 里。两者是一体的，同仓库维护：
+
+- 源文件：[`skills/web-search-craft/SKILL.md`](skills/web-search-craft/SKILL.md)
+- 安装到 DSH 默认 Skill 目录：`mkdir -p ~/.dsh/skills && cp -r skills/web-search-craft ~/.dsh/skills/`
+- 关系：插件负责「确定能自动做的」；Skill 负责「需要模型判断的」。R9 起 `Counter-Strike` / `Node.js` / `GPT-4` 等别名由插件自动改写，Skill 已注明看到「已按别名改写」就不要再手动重复；模型发现新的别名可用 `search_alias` 工具补充。
+- 更新约定：改动别名表、工具名或错误提示时，同步更新 `skills/web-search-craft/SKILL.md` 和本 README；`test/skill-packaging.test.mjs` 会检查 Skill 与 `package.json` / README 的一致性。
 
 ## 先认识几个词（术语表）
 
 | 词 / 缩写 | 通俗解释 |
 | --- | --- |
 | **DSH / DeepSeek Harness** | 运行这个插件的宿主应用（也就是你现在用的这个 AI 工具）。 |
+| **Skill（技能）** | 给 AI 看的一份操作手册（`SKILL.md`）：模型在相关任务里加载它，按里面的经验规则改写查询、换站点、决定何时收手。本仓库在 `skills/web-search-craft/` 里自带一份搜索 Skill。 |
 | **插件 / 提供方 / 工具** | 插件 = 装进 DSH 的能力包；提供方 = 把「搜索」或「抓正文」能力接进 DSH 的入口；工具 = AI 可以直接调用的函数（例如 DSH 内置的 `web_search` / `web_fetch`，它们背后调用提供方；本插件不再注册独立工具）。 |
 | **别名（alias，R9）** | 把容易被搜索引擎拆坏的专名换成更稳的写法，例如 `Counter-Strike 2` → `CS2`、`Node.js` → `NodeJS`。来源分两种：插件内置的**种子表**（只读）和模型用 `search_alias` 工具补充的**模型别名**（先 `pending`，经成功验证后转 `active`，反复失败会自动 `disabled`）。 |
 | **引擎（engine）** | 这里指 Bing 和 360 这两个搜索引擎。 |
@@ -132,6 +143,7 @@
 | **R7** | 评测口径修正（on-topic 需具体主题词、gold 拆域名/内容、canary、低置信/噪声/延迟）；R7 24 条定向探针集；问句改写、诚实低置信提示、3 条 off-topic 样本、无操作重建保护、英文词条低置信保留 | R7 定向集 on-topic@5 0% → **20.83%**（恢复 5/24）；R6 49.03% → **65.6%**；R4（新口径）89.36% → **91.49%**；噪声 8→4（R4）/6→2（R6）/8→2（R7） | [docs/r7-quality.md](docs/r7-quality.md)、[docs/r7-eval.md](docs/r7-eval.md) |
 | **R8** | 360 双端点容错（手机版限流自动切桌面版，保留 `pn=2` 分页）；改为 provider 模式替换内置 `web_search`/`web_fetch`（不再独立 Tool，修复 `tools` inject 启动错误）；Playwright 可选化（无 Playwright 也能纯 HTTP 搜索/抓静态页）；契约与无 Playwright 回归测试 | 同窗口对比旧插件：「历年CS Major冠军」**3 条 → 8 条**；全量测试 **389 条 / 369 通过 / 0 失败 / 20 todo**；`PLAYWRIGHT_MODULE=/nonexistent` 下同样 369 通过；profile 已切到本插件 | [docs/r8-quality.md](docs/r8-quality.md) |
 | **R9** | 把 `web-search-craft` skill 的「连字符/带点专名」别名规则内化：10 条种子别名自动改写；`search_alias` 工具让模型补充/停用别名（`pending→active→disabled` 生命周期、校验与频控）；SQLite/内存回退；`site:`/运算符安全；README/测试同步 | 同窗口 Bing 直连：`Counter-Strike Major 历届冠军` 词典页 → `CSGO Major 历届冠军` 官方/百科页；`Counter-Strike Major winners` 同样救回；`Node.js 安装` 无回归；全量测试 **394 条 / 374 通过 / 0 失败 / 20 todo** | [docs/r9-aliases.md](docs/r9-aliases.md) |
+| **R10** | 把配套搜索 Skill `web-search-craft` 收进插件仓库（`skills/web-search-craft/SKILL.md`），README/术语表/文档索引/打包清单/契约测试同步；版本 3.3.1 | Skill 与插件同仓库维护、可一键安装；`package.json` 的 `files` 含 `skills`；全量测试 **397 条 / 377 通过 / 0 失败 / 20 todo** | [docs/r10-skill.md](docs/r10-skill.md) |
 
 > R4/R5 的 47 条集和 R6 的 31 条集**不是同一套题**，而且 Bing 在不同时间窗口的表现差别很大，所以 92%/94% 和 58.7% 不能直接当成「代码变差了」来比较。
 > R7 起口径更严（on-topic 必须命中具体主题词，gold 域名本身不算 on-topic），R4/R6 的旧数字不能与新口径直接比：
@@ -152,7 +164,7 @@
 
 ## 测试与基准
 
-测试套件完全离线：`fetch`、DNS 和浏览器都通过「接缝」打桩，不需要外网、Lightpanda 或 Playwright。当前 Node 24 下：**394 条测试 / 374 通过 / 0 失败 / 20 todo**（todo 是已知未修问题的标记，不算失败）；把 Playwright 显式指向不存在路径跑全量也是 **374 通过 / 0 失败**。
+测试套件完全离线：`fetch`、DNS 和浏览器都通过「接缝」打桩，不需要外网、Lightpanda 或 Playwright。当前 Node 24 下：**397 条测试 / 377 通过 / 0 失败 / 20 todo**（todo 是已知未修问题的标记，不算失败）；把 Playwright 显式指向不存在路径跑全量也是 **377 通过 / 0 失败**。
 
 ```sh
 # 离线全量测试（当前约 19 秒）
@@ -206,4 +218,6 @@ node scripts/r7-eval.mjs --fixture test/fixtures/quality-queries-r7.mjs --out /t
 | [docs/r7-eval-post-r4.json](docs/r7-eval-post-r4.json) / [r6](docs/r7-eval-post-r6.json) / [r7](docs/r7-eval-post-r7.json) | R7 实现后同窗口 A/B 逐条数据 |
 | [docs/r8-quality.md](docs/r8-quality.md) | R8 360 双端点容错、Playwright 可选化、provider 模式替换内置 `web_search` 与实测对比 |
 | [docs/r9-aliases.md](docs/r9-aliases.md) | R9 专名别名内化：种子表、`search_alias` 工具、生命周期与同窗口实测 |
+| [docs/r10-skill.md](docs/r10-skill.md) | R10 把 `web-search-craft` Skill 收进插件仓库：位置、安装、与插件的关系、一致性测试 |
+| [skills/web-search-craft/SKILL.md](skills/web-search-craft/SKILL.md) | 配套搜索 Skill 源文件（安装到 `~/.dsh/skills/web-search-craft/`） |
 | [docs/releases/README.md](docs/releases/README.md) | Release 发布方案：选定版本、理由、正文与发布脚本 |

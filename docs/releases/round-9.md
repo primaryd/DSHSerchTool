@@ -8,7 +8,7 @@
 
 ## 为什么选这个版本作为 Release
 
-1. **当前最新稳定版，推荐安装**：在 R8 的兼容性/稳定性基础上，把此前只存在于 `web-search-craft` skill 提示词里的「铁律一」——连字符/带点专名会被搜索引擎拆坏——变成插件发请求前的确定性改写。实测同一窗口 Bing 直连：`Counter-Strike Major 历届冠军` 原样请求返回剑桥词典的 `COUNTER`、百度百科「COUNTER（英语单词）」、CSDN 的 Python `Counter()`；改成 `CSGO Major 历届冠军` 后返回 `csgo.com.cn`、`counter-strike.net`、百度百科「反恐精英」等官方/百科页。
+1. **别名引擎里程碑（R8 之后的稳定特性版本；当前最新打包版本见 round-10）**：在 R8 的兼容性/稳定性基础上，把此前只存在于 `web-search-craft` skill 提示词里的「铁律一」——连字符/带点专名会被搜索引擎拆坏——变成插件发请求前的确定性改写。实测同一窗口 Bing 直连：`Counter-Strike Major 历届冠军` 原样请求返回剑桥词典的 `COUNTER`、百度百科「COUNTER（英语单词）」、CSDN 的 Python `Counter()`；改成 `CSGO Major 历届冠军` 后返回 `csgo.com.cn`、`counter-strike.net`、百度百科「反恐精英」等官方/百科页。
 2. **从「靠提示词记着改」变成可审计的机制**：10 条种子规则只读；模型现场验证出新的别名后，通过 `search_alias` 工具写入，经历 `pending → active → disabled` 生命周期（健康回答一次转 active，连续失败自动停用），可停用、可列表、带证据字段和频控。这比每次在提示词里手工改写更稳定，也能沉淀经验。
 3. **职责边界清晰**：别名只负责“换写法”，判断型规则（先短后长、官方站优先、何时算查不到）仍留在 skill；插件不扩大成“什么都管”的黑盒，也不会把 `C++` 这类不能去符号的写法改坏。
 
