@@ -1,0 +1,181 @@
+{
+  "createdAt": "2026-12-20T03:52:04.040Z",
+  "module": "/root/DSH/worktrees/r4-quality/index.js",
+  "config": {
+    "gapMs": 1500,
+    "maxRawRequests": 6
+  },
+  "raw360": {
+    "healthyRequests": 0,
+    "blocked": {
+      "at": "2026-12-20T03:51:57.662Z",
+      "index": 1,
+      "status": 302,
+      "location": "http://qcaptcha.so.com/?ret=https%3A%2F%2Fm.so.com%2Fs%3Fq%3D%25E5%2586%25B3%25E7%25AD%2596%25E6%25A0%2591%2520%25E7%25AE%2597%25E6%25B3%2595&tk=a117e717837797122451913903412c6fb"
+    },
+    "window": [
+      {
+        "phase": "window",
+        "at": "2026-12-20T03:51:57.662Z",
+        "index": 1,
+        "query": "决策树 算法",
+        "url": "https://m.so.com/s?q=%E5%86%B3%E7%AD%96%E6%A0%91%20%E7%AE%97%E6%B3%95",
+        "status": 302,
+        "location": "http://qcaptcha.so.com/?ret=https%3A%2F%2Fm.so.com%2Fs%3Fq%3D%25E5%2586%25B3%25E7%25AD%2596%25E6%25A0%2591%2520%25E7%25AE%2597%25E6%25B3%2595&tk=a117e717837797122451913903412c6fb",
+        "bytes": 0,
+        "cards": 0,
+        "blocked": true,
+        "ms": 449
+      }
+    ]
+  },
+  "paging": null,
+  "encoding": null,
+  "plugin": [
+    {
+      "id": "zh-tree",
+      "query": "决策树 算法",
+      "cat": "zh-general",
+      "at": "2026-12-20T03:51:57.667Z",
+      "ok": true,
+      "ms": 1272,
+      "count": 8,
+      "top3": [
+        {
+          "title": "决策树",
+          "host": "www.tup.tsinghua.edu.cn",
+          "url": "https://www.tup.tsinghua.edu.cn/upload/books/yz/090631-01.pdf"
+        },
+        {
+          "title": "决策树（Decision Tree） - 菜鸟教程",
+          "host": "www.runoob.com",
+          "url": "https://www.runoob.com/ml/ml-decision-tree.html"
+        },
+        {
+          "title": "完整教程：机器学习——决策树（DecisionTree）",
+          "host": "www.cnblogs.com",
+          "url": "https://www.cnblogs.com/wzzkaifa/p/19025541"
+        }
+      ],
+      "hosts": [
+        "www.tup.tsinghua.edu.cn",
+        "www.runoob.com",
+        "www.cnblogs.com",
+        "developers.google.cn",
+        "cloud.tencent.com",
+        "blog.csdn.net",
+        "zhuanlan.zhihu.com"
+      ],
+      "engine": null
+    },
+    {
+      "id": "mixed-howto",
+      "query": "如何用 Python 实现决策树",
+      "cat": "mixed-howto",
+      "at": "2026-12-20T03:52:00.444Z",
+      "ok": true,
+      "ms": 196,
+      "count": 8,
+      "top3": [
+        {
+          "title": "张悬《如何》歌词解析？ - 知乎",
+          "host": "www.zhihu.com",
+          "url": "https://www.zhihu.com/question/46278480"
+        },
+        {
+          "title": "「何如」是什么意思？与「如何」有何区别？一文看懂用法与 ...",
+          "host": "wenku.baidu.com",
+          "url": "https://wenku.baidu.com/view/603f7543c87931b765ce0508763231126edb77c9.html"
+        },
+        {
+          "title": "如何 (Skyline) - 焦迈奇 - 专辑 - 网易云音乐",
+          "host": "music.163.com",
+          "url": "https://music.163.com/album?id=126686100"
+        }
+      ],
+      "hosts": [
+        "www.zhihu.com",
+        "wenku.baidu.com",
+        "music.163.com",
+        "www.hanyuguoxue.com",
+        "baike.baidu.com"
+      ],
+      "engine": null
+    },
+    {
+      "id": "weather-false",
+      "query": "空气质量 标准",
+      "cat": "weather-false",
+      "at": "2026-12-20T03:52:02.142Z",
+      "ok": true,
+      "ms": 203,
+      "count": 8,
+      "top3": [
+        {
+          "title": "实时空气质量地图 | IQAir 中国",
+          "host": "www.iqair.cn",
+          "url": "https://www.iqair.cn/cn/air-quality-map"
+        },
+        {
+          "title": "PM2.5实时查询｜空气质量指数AQI历史数据｜全国城市空气 ...",
+          "host": "www.aqistudy.cn",
+          "url": "https://www.aqistudy.cn/"
+        },
+        {
+          "title": "世界空气污染: 实时空气质量指数 - WAQI.info",
+          "host": "waqi.info",
+          "url": "https://waqi.info/cn/"
+        }
+      ],
+      "hosts": [
+        "www.iqair.cn",
+        "www.aqistudy.cn",
+        "waqi.info",
+        "www.aqi.in",
+        "www.cnemc.cn",
+        "aqicn.org"
+      ],
+      "engine": null
+    },
+    {
+      "id": "en-fragile",
+      "query": "python asyncio timeout",
+      "cat": "en-fragile",
+      "at": "2026-12-20T03:52:03.847Z",
+      "ok": true,
+      "ms": 191,
+      "count": 7,
+      "top3": [
+        {
+          "title": "Download Python | Python.org",
+          "host": "www.python.org",
+          "url": "https://www.python.org/downloads/"
+        },
+        {
+          "title": "PyCharm：适用于您和您的智能体的 Python IDE - JetBrains",
+          "host": "www.jetbrains.com",
+          "url": "https://www.jetbrains.com/zh-cn/pycharm/"
+        },
+        {
+          "title": "Python 基础教程 | 菜鸟教程",
+          "host": "www.runoob.com",
+          "url": "https://www.runoob.com/python/python-tutorial.html"
+        }
+      ],
+      "hosts": [
+        "www.python.org",
+        "www.jetbrains.com",
+        "www.runoob.com",
+        "docs.python.org",
+        "baike.baidu.com"
+      ],
+      "engine": null
+    }
+  ],
+  "summary": {
+    "rawWindowHealthy": 0,
+    "rawBlocked": true,
+    "pluginOk": 4,
+    "pluginTotal": 4
+  }
+}

@@ -11,6 +11,7 @@ import {
   bingEnsearch, bingSearchUrl, searchAcceptLanguage, unwrapBingRedirect, canonicalUrlKey,
   decodeEntities, keepSource, parseBingHtml, parseSoHtml, fetchEnginePage,
   attemptSearchHttp, runSearch, clearPageCache, engineBlockedUntil,
+  resetSoHealth, soHealth,
 } from '../index.js'
 
 // The plugin's page cache is backed by a SQLite file shared with live probes, so
@@ -166,17 +167,20 @@ test('fetchEnginePage sends the index-matched Accept-Language header', async () 
   }
 })
 
-test('360 uses the m.so.com mobile endpoint with a single request per search', async () => {
+test('360 uses the m.so.com mobile endpoint and stops paging when a page adds nothing', async () => {
   const page1Url = 'https://blog.csdn.net/a/article/details/1'
   const html = `<div class="g-card res-list" data-pcurl="${page1Url}"><a class=alink href="https://m.so.com/jump?u=x"><h3 class="res-title">决策树算法详解</h3><p class="g-main summary">来自第一页。</p></a></div>`
   const stub = stubFetch(() => html)
   const before = engineBlockedUntil.get('so')
+  resetSoHealth()
   try {
     const results = await attemptSearchHttp('so', uniqueCnQuery(), 8, Date.now() + 8000)
-    // Paging is disabled for the mobile endpoint: one request, mobile UA, parsed mobile card.
-    assert.equal(stub.calls.length, 1, 'mobile 360 answers with one request')
+    // R4: paging is enabled but health-gated. The stub repeats page 1 for every URL, so
+    // page 2 contributes nothing new and the walk stops before page 3 (SO_PAGES = 2).
+    assert.equal(stub.calls.length, 2, 'page 1 plus exactly one health-budgeted follow-up')
     assert.match(stub.calls[0].url, /^https:\/\/m\.so\.com\/s\?q=/)
-    assert.ok(!stub.calls[0].url.includes('&pn='), 'no page-2 request for the mobile endpoint')
+    assert.ok(!stub.calls[0].url.includes('&pn='), 'page 1 carries no pn parameter')
+    assert.match(stub.calls[1].url, /&pn=2$/, 'the follow-up is page 2')
     assert.match(stub.calls[0].init.headers['User-Agent'], /Mobile/)
     assert.equal(results.sources.length, 1)
     assert.equal(results.sources[0].url, page1Url)
@@ -184,6 +188,7 @@ test('360 uses the m.so.com mobile endpoint with a single request per search', a
     assert.equal(results.sources[0].snippet, '来自第一页。')
   } finally {
     stub.restore()
+    resetSoHealth()
     if (before === undefined) engineBlockedUntil.delete('so')
     else engineBlockedUntil.set('so', before)
     clearPageCache()
