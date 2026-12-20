@@ -2543,6 +2543,12 @@ function queryTokens(query) {
   }
   const cleaned = maskSearchOperators(query)
   for (const run of cleaned.match(/\p{Script=Han}+/gu) ?? []) {
+    // A one-character Han run is almost always a connector or adverb in a mixed
+    // query (`Python 和 Java 区别`), not a topic term. Counting it as evidence let
+    // any Chinese page containing `和` pass the half-token gate while pages without
+    // it were dropped — collapsing that query to a single row. Skip it; a query that
+    // is only one character keeps an empty token list and the topic gate stands down.
+    if (run.length === 1) continue
     if (run.length <= 4) {
       tokens.add(run)
     } else {
@@ -3439,7 +3445,16 @@ function mergeRanked(primary, extra, query, limit) {
   // domain set intact instead of spreading results across unrelated sites.
   const siteConstraint = (String(query ?? '').match(/site:([^\s]+)/gi) ?? [])
     .map(m => m.replace(/^site:/i, '').toLowerCase())
-  return selectDiverse(ranked, limit, 3, siteConstraint.length ? siteConstraint : undefined)
+  // Engines sometimes ignore `site:` completely and answer only the words after it
+  // (`site:github.com tokio spawn` → 10 off-site rows on Bing). Enforcing the
+  // constraint there kept a single accidental on-domain row and discarded the rest.
+  // Only treat the constraint as binding when at least two ranked rows really are on
+  // the constrained domain(s); otherwise rank it as the free query it effectively is.
+  const onConstraint = siteConstraint.length === 0 ? 0 : ranked.filter((item) => {
+    const host = siteOf(item.source)
+    return siteConstraint.some(s => host.endsWith(s))
+  }).length
+  return selectDiverse(ranked, limit, 3, onConstraint >= 2 ? siteConstraint : undefined)
 }
 
 /**
@@ -3972,6 +3987,51 @@ function englishContentWords(query) {
   ])
   const words = cleaned.toLowerCase().match(/[a-z0-9][a-z0-9._+#-]*/g) ?? []
   return [...new Set(words.filter(word => word.length >= 2 && !stop.has(word)))]
+}
+
+/** Content words of an English query that appear somewhere in the answer's top rows. */
+function matchedEnglishTerms(query, sources) {
+  const terms = englishContentWords(query)
+  const judged = (Array.isArray(sources) ? sources : []).slice(0, 10)
+  const texts = judged.map(source => `${source.title ?? ''} ${source.snippet ?? ''}`.toLowerCase())
+  return terms.filter(term => texts.some(text => text.includes(term)))
+}
+
+/**
+ * Candidate query for an English specificity-collapse retry: drop the leading content
+ * word (`python asyncio timeout` → `asyncio timeout`, `git rebase interactive squash` →
+ * `rebase interactive squash`).
+ *
+ * Measured live from this host (2026-12-20): Bing's index answers the common first word
+ * and ignores the specific remainder, and dropping that word restores real documents
+ * (`asyncio timeout` → docs.python.org / Stack Overflow instead of python.org install
+ * pages; `rebase interactive squash` → git rebase pages). Returns undefined when a
+ * rewrite is unsafe: operators or quoted phrases are part of the query contract, fewer
+ * than three content words cannot tell "answered by one of two" from a focused answer,
+ * and the remainder must start with a content word rather than an orphaned modifier or
+ * a version number (`OAuth 2.0 PKCE flow explained` → `2.0 …` is rejected).
+ */
+function englishSpecificityRetryQuery(query) {
+  const raw = String(query ?? '').trim()
+  if (!raw || isChineseQuery(raw)) return undefined
+  if (maskSearchOperators(raw) !== raw || /["'()]/.test(raw)) return undefined
+  const parts = raw.split(/\s+/).filter(Boolean)
+  const content = englishContentWords(raw)
+  if (parts.length < 2 || content.length < 3) return undefined
+  const norm = (word) => word.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9._+#-]+$/g, '')
+  let dropAt = -1
+  for (let i = 0; i < parts.length; i++) {
+    if (content.includes(norm(parts[i]))) {
+      dropAt = i
+      break
+    }
+  }
+  if (dropAt < 0) return undefined
+  const rest = [...parts.slice(0, dropAt), ...parts.slice(dropAt + 1)]
+  const lead = norm(rest[0] ?? '')
+  if (!lead || /^[0-9]/.test(lead) || !content.includes(lead)) return undefined
+  const candidate = rest.join(' ')
+  return candidate !== raw ? candidate : undefined
 }
 
 /**
@@ -5544,9 +5604,36 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
       //
       // English only. A Chinese answer's degradation is handled by the per-term rebuild and
       // the time rewrite above, which this must not disturb.
-      const englishDegraded = result !== undefined && result.sources.length > 0 && !chinese
+      let englishDegraded = result !== undefined && result.sources.length > 0 && !chinese
         ? englishAnswerIsDegraded(query, result.sources)
         : undefined
+      // When the answer collapsed to the query's common first word, retry once without
+      // that word (see englishSpecificityRetryQuery). The retry is adopted only when it
+      // really matched more of the original query and is not degraded itself, and it is
+      // best-effort: a failed second request never discards the answer already held.
+      let englishRetried
+      if (englishDegraded === 'specificity-collapse' && result !== undefined && result.sources.length > 0
+        && deadline - Date.now() >= MIN_FALLBACK_REMAINING_MS) {
+        const retryQuery = englishSpecificityRetryQuery(query)
+        if (retryQuery !== undefined) {
+          try {
+            const originalMatched = matchedEnglishTerms(query, result.sources).length
+            const retry = await attemptSearchAny(undefined, usedEngine ?? preferred, false, retryQuery, maxResults, deadline, signal)
+            let usable = mergeRanked(retry.sources, [], retryQuery, maxResults)
+            usable = filterYearOnlyResults(usable, retryQuery)
+            usable = filterOffTopicResults(usable, retryQuery)
+            const retryMatched = matchedEnglishTerms(query, usable).length
+            if (usable.length >= 3 && retryMatched >= 2 && retryMatched > originalMatched
+              && englishAnswerIsDegraded(query, usable) === undefined) {
+              result = { ...result, sources: usable }
+              englishRetried = retryQuery
+              englishDegraded = undefined
+            }
+          } catch (error) {
+            if (signal.aborted) throw reasonOf(signal)
+          }
+        }
+      }
 
       // A year-bearing query can still answer the year itself: `2026 最新 AI 模型`
       // returned AI leaderboards followed by a 2026 economic conference, World Cup and
@@ -5576,10 +5663,15 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
         throw makeError(`WEB_SEARCH_FAILED: no usable results from ${tried}${primaryError ? ` (${primaryError.message})` : ''}`, 'WEB_SEARCH_FAILED')
       }
       const engineName = usedEngine === 'so' ? '360 搜索' : 'Bing'
+      // When the query carried a `site:` constraint and the engine ignored it, the
+      // answer is a plain query result; say so instead of presenting it as site-bound.
+      const askedSite = siteHost(query)
+      const siteMissed = askedSite !== undefined
+        && result.sources.every(source => !sourceMatchesSiteConstraint(source, askedSite))
       return {
         sources: result.sources,
         truncated: result.truncated,
-        content: `本地搜索（HTTP）通过 ${engineName} 搜索「${query}」${usedEngine !== preferred ? "（已切换到备选引擎）" : ""}${supplemented ? `（因结果偏少，已用另一引擎补充，共 ${result.sources.length} 条）` : ""}${result.rebuiltFrom ? `（引擎把该查询降级成单字，已按词分别搜索并合并：${result.rebuiltFrom.join(" / ")}）` : ""}${englishDegraded ? "（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）" : ""}。`,
+        content: `本地搜索（HTTP）通过 ${engineName} 搜索「${query}」${usedEngine !== preferred ? "（已切换到备选引擎）" : ""}${supplemented ? `（因结果偏少，已用另一引擎补充，共 ${result.sources.length} 条）` : ""}${result.rebuiltFrom ? `（引擎把该查询降级成单字，已按词分别搜索并合并：${result.rebuiltFrom.join(" / ")}）` : ""}${englishRetried ? `（引擎把该查询降级到了通用词，已去掉首个通用词改写为「${englishRetried}」重试）` : ""}${englishDegraded ? "（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）" : ""}${siteMissed ? `（搜索引擎忽略了 site:${askedSite} 约束，未返回该站点结果，以下为普通查询结果）` : ""}。`,
       }
     } finally {
       clearTimeout(timer)
@@ -5914,6 +6006,7 @@ export {
   wholeRuns, onTopicSource, filterYearOnlyResults, filterOffTopicResults, topicTokens, isOperatorToken, siteHost, sourceMatchesSiteConstraint, foldSeparators, fuseByRrf, bm25Tokens, bm25Scores, rerank, selectDiverse,
   mergeRanked, isWordLookup, isWordLookupQuery, splitQueryTerms, isSingleTermRebuild,
   isEnglishWordLookup, englishAnswerIsDegraded, englishContentWords,
+  englishSpecificityRetryQuery, matchedEnglishTerms,
   normalizeWeatherQuery, isNoiseSource, titleIsTimeWord,
   onTopicCount, noiseCount, distinctHostCount, mergeTermResults, hostOf, siteOf,
   canonicalUrl, dedupeNearDuplicates, nearDuplicateTitle,

@@ -67,6 +67,15 @@
 - **未采纳**：混合中英 how-to 查询改写（`如何用 Python 实现决策树` → `Python 决策树 教程`）实测 Bing 分词仍不可用（`Python` 归到通用教程、`决策树` 归到管理学术语），分支 `r3/query-rewrite` 不合并，记录于 [docs/r3-query-rewrite.md](docs/r3-query-rewrite.md)。
 - 总览与真实实测表见 [docs/r3-report.md](docs/r3-report.md)。
 
+## Round-4 与 R5 已上线能力（2026-12-20）
+
+- **搜索质量评测集（R4）**：新增 47 条、12 分类的中英查询 fixture（`test/fixtures/quality-queries-r4.mjs`）、任意模块可跑的 live 评测脚本 `scripts/quality-eval-r4.mjs`、34 条离线评分单测与基线（`docs/r4-eval-baseline.json`）。基线（360 被限流、80.85% 回退 Bing）：on-topic@5 92.34%、goldHit@3 70.21%、unique hosts 4.94、0 错误。见 [docs/r4-eval-suite.md](docs/r4-eval-suite.md)。
+- **360 健康窗口调度（R4）**：`SO_PAGES=2` 按健康预算分页、1.2s 请求间隔、90s 内最多 3 次、`302→qcaptcha` 首跳识别、60s 起步指数退避；tight deadline 不再发起共享请求。360 被限流时同一查询 1570ms→1272ms；健康时分页收益由离线状态机测试固化（当前环境 360 仍被限流，无法 live A/B）。见 [docs/r4-quality.md](docs/r4-quality.md)。
+- **英文退化重试（R5）**：引擎把英文查询塌缩到首个通用词时，去掉首词重试一次，仅在重试结果命中更多原查询内容词时采用；`python asyncio timeout` on-topic@5 0.2→1.0、gold false→true。`content` 标明改写与是否仍存疑。见 [docs/r5-quality.md](docs/r5-quality.md)。
+- **`site:` 约束松弛（R5）**：引擎忽略 `site:` 且命中的站点行 <2 时不再塌缩为 1 条，改为返回完整结果并在 `content` 提示约束未被满足（`site:csdn.net Rust 所有权` 1→8、`site:github.com tokio spawn` 1→7）。
+- **中文单字连接词（R5）**：`和`/`与` 等单字不再作为主题证据，避免 `Python 和 Java 区别` 被 gate 削成 1 条；兼带 `cmp-python-java` n 2→8。
+- **R5 47 条 live 评测**（360 全程限流、全部 Bing）：on-topic@5 92.34%→**94.04%**、goldHit@3 70.21%（持平）、unique hosts 4.94→5.36、topic 覆盖 58.84%→61.86%、0 错误；离线套件 **360 tests / 340 pass / 0 fail / 20 todo**。
+
 ## Round-2 已上线能力
 
 - **360 移动端入口**：中文查询主用 `m.so.com/s`（桌面 `www.so.com` 在受限网络会被 302 到验证码页）。解析 `data-pcurl` 卡片（`h3.res-title`、`p.g-main`），桌面 `res-list` 保留兼容。移动端单页（`SO_PAGING_ENABLED = false`）。
@@ -74,14 +83,15 @@
 - **排名融合**：`fuseByRrf`（RRF）+ `bm25Scores` + `rerank` + `selectDiverse`；离线评测 NDCG@5 0.9205（基线 0.9122）。
 - **相关性闸门**：`wholeRuns` / `onTopicSource` / `keepRelevant` / `isWordLookupQuery`。
 
-评测与实测数据见 [docs/r2-quality-report.md](docs/r2-quality-report.md)、[docs/r3-report.md](docs/r3-report.md)；CI/测试矩阵与 todo 结论见 [docs/r3-qa.md](docs/r3-qa.md)。
+评测与实测数据见 [docs/r2-quality-report.md](docs/r2-quality-report.md)、[docs/r3-report.md](docs/r3-report.md)、[docs/r4-eval-suite.md](docs/r4-eval-suite.md)、[docs/r4-quality.md](docs/r4-quality.md)、[docs/r5-quality.md](docs/r5-quality.md)；CI/测试矩阵与 todo 结论见 [docs/r3-qa.md](docs/r3-qa.md)。
 
 ### 已知限制
 
-- **360 限流**：受限网络下 `www.so.com` 返回 302 → `qcaptcha.so.com`，插件判定 `WEB_SEARCH_BLOCKED` 并回退 Bing，不会伪造结果；每次中文查询多付一次 302 探测（约 0.3 s）。移动端分页 `pn=2` 尚未验证。
-- **混合查询**：`如何用 Python 实现决策树` 这类句首为虚词的查询，引擎会把「如何」当主题，返回词典/歌曲页；360 移动端与 Bing 直连均复现，属查询侧句式问题；R3 的改写实验（`A B 教程`）经实测在 Bing 上同样不可用，未合并（见 [docs/r3-query-rewrite.md](docs/r3-query-rewrite.md)）。
-- **英文查询**：R3 只做退化检测与警告，未改善 Bing 对退化英文查询的结果质量（本环境无第二可用引擎）。
+- **360 限流**：受限网络下 `www.so.com` 返回 302 → `qcaptcha.so.com`，插件判定 `WEB_SEARCH_BLOCKED` 并回退 Bing，不会伪造结果；R4 起由健康窗口调度（90s 内最多 3 次、60s 起步退避）减少无效探测，R4 合并时同一查询 1570ms→1272ms；本环境截至 R5 验证时仍被限流，健康窗分页（`pn=2`）的实际收益尚无 live A/B。
+- **混合查询**：`如何用 Python 实现决策树` 这类句首为虚词的查询，Bing 仍会把「如何」当主题，返回词典/歌曲页（R5 的英文重试不覆盖）；360 健康时可正常回答，但本环境 360 被限流；R3 的改写实验（`A B 教程`）经实测在 Bing 上同样不可用，未合并（见 [docs/r3-query-rewrite.md](docs/r3-query-rewrite.md) 与 [docs/r5-quality.md](docs/r5-quality.md) §3）。
+- **英文查询**：R3 做退化检测与警告，R5 对 `specificity-collapse` 增加“去掉首个通用词重试一次”，实测 `python asyncio timeout`、`react useEffect cleanup function` 明显改善；词条/单字查询（`word-lookup`）与重试后仍不达标的查询（如 `rust borrow checker lifetime`）保留警告，本环境无第二可用引擎。
 - **整条回答 off-topic**：`filterOffTopicResults` 在保留 <2 条时恢复原列表（避免清空回答），因此极少数整条 off-topic 的查询仍会返回原结果；这是产品取舍，见 [docs/r3-gate.md](docs/r3-gate.md) §6。
+- **`site:` 约束**：引擎忽略 `site:` 时客户端无法强制，R5 起不再把 8 条塌缩成 1 条，而是返回完整结果并在 `content` 明确提示约束未满足（`operator-site` 的 goldHit@3 仍偏低，见 [docs/r5-quality.md](docs/r5-quality.md) §3）。
 - **非年份查询**：R3 起接入通用 `filterOffTopicResults`，但保留「≥2 条」防空保护（见上条）；`site:` 主机约束与 `《…》` 整段保护在该过滤器中生效。
 - **4xx/5xx 语义**：README 契约写「作为结果返回」，而 `test/qa-contract.test.mjs:242` 的 todo 记录实际为抛出 `WEB_FETCH_FAILED`，二者待统一（见 [docs/r3-qa.md](docs/r3-qa.md) §3）。
 - **未纳入 CI**：真实网络/浏览器路径（`scripts/bench.mjs`、`scripts/live-probes.mjs`、`test/live-probe.mjs`）需外网 + Lightpanda，保持手动执行。
