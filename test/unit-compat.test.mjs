@@ -236,12 +236,16 @@ test('normalizeSearchResult dedupes, strips extra fields and sets truncated', ()
 
 test('search maxResults clamps and search results are deduped/normalized', async () => {
   const harness = createHarness()
+  // Rows echo the query word so the answer stays on topic (R7 trims a wholly off-topic
+  // answer to three rows, which would make this test measure the topic filter instead of
+  // the maxResults clamp). The same word is reused on purpose, so the page cache serves
+  // the same 30-row page to every call below.
+  const word = `zonk${Math.random().toString(36).slice(2)}`
+  const unique = () => word
   const page = `<ol id="b_results">${Array.from({ length: 30 }, (_, i) =>
-    `<li class="b_algo"><h2><a href="https://example.org/${i}">Title ${i}</a></h2><p>Snippet ${i}</p></li>`,
+    `<li class="b_algo"><h2><a href="https://example.org/${i}">${word} Title ${i}</a></h2><p>${word} snippet ${i}</p></li>`,
   ).join('')}</ol>`
   const stub = stubFetch((url) => url.includes('bing.com') ? htmlResponse(page) : undefined)
-  // Unique query per call so the persistent page cache cannot serve a stale 12-row page.
-  const unique = () => `zonk${Math.random().toString(36).slice(2)}`
   try {
     const result = await harness.providers.search.search({ query: unique(), maxResults: 2 })
     assert.equal(result.sources.length, 2)
