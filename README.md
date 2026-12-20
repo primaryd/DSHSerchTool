@@ -206,3 +206,4 @@ node scripts/r7-eval.mjs --fixture test/fixtures/quality-queries-r7.mjs --out /t
 | [docs/r7-eval-post-r4.json](docs/r7-eval-post-r4.json) / [r6](docs/r7-eval-post-r6.json) / [r7](docs/r7-eval-post-r7.json) | R7 实现后同窗口 A/B 逐条数据 |
 | [docs/r8-quality.md](docs/r8-quality.md) | R8 360 双端点容错、Playwright 可选化、provider 模式替换内置 `web_search` 与实测对比 |
 | [docs/r9-aliases.md](docs/r9-aliases.md) | R9 专名别名内化：种子表、`search_alias` 工具、生命周期与同窗口实测 |
+| [docs/releases/README.md](docs/releases/README.md) | Release 发布方案：选定版本、理由、正文与发布脚本 |
