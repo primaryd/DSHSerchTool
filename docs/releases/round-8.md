@@ -13,7 +13,7 @@ Round 8 修的是「装不上、用不了」的硬问题，并改变了与 DSH �
 1. **装进宿主起不来**：旧 `apply()` 通过 `ctx.tools` / `ctx.get('tools')` 注册独立的 `lightpanda_search` 工具，但 `inject` 只声明了 `['web']`；DSH 0.3.0-rc.3 的 Cordis 严格校验直接抛 `cannot get property "tools" without inject`，插件无法启动。
 2. **没有 Playwright 的机器搜索直接报错**：旧代码的浏览器获取函数（`getLightpandaBrowser` / `getEngineBrowser` / `getChromiumBrowser`）与 `runFetch` 的浏览器腿会先调用 `loadChromium()`，即使 HTTP 路径本来可以返回结果，也会先抛 `WEB_PROVIDER_ERROR: cannot load playwright`。
 3. **模式调整**：用户要求不要在 DSH 里独立成 Tool，而是以 provider 方式替换内置 `web_search` / `web_fetch`；R8 照此实现，不再注册独立搜索工具。
-4. **质量回归修复**：旧插件用桌面版 `www.so.com`，新插件只用手机版 `m.so.com`；手机版被限流时，`历年CS Major冠军` 回退 Bing 得到「历年」词典页，旧插件反而有 3 条相关结果。R8 的双端点容错让手机版限流时自动切桌面版并保留 `pn=2` 分页，同查询从 3 条变 8 条。
+4. **质量回归修复**：旧插件用桌面版 `www.so.com`，新插件只用手机版 `m.so.com`；手机版被限流时，`历年CS Major冠军` 回退 Bing 得到「历年」词典页，旧插件反而有 3 条相关结果。R8 的双端点容错让手机版限流时自动切桌面版并保留 `pn=2` 分页，同查询达到 8 条（旧插件 3 条 → 新版 8 条）。
 
 所以：**正在使用 1.0.0 系列（round-2 ~ round-7）的用户应升级到本版本或更新**。
 
