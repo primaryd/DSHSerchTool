@@ -76,6 +76,12 @@
 - **中文单字连接词（R5）**：`和`/`与` 等单字不再作为主题证据，避免 `Python 和 Java 区别` 被 gate 削成 1 条；兼带 `cmp-python-java` n 2→8。
 - **R5 47 条 live 评测**（360 全程限流、全部 Bing）：on-topic@5 92.34%→**94.04%**、goldHit@3 70.21%（持平）、unique hosts 4.94→5.36、topic 覆盖 58.84%→61.86%、0 错误；离线套件 **360 tests / 340 pass / 0 fail / 20 todo**。
 
+## Round-6 全新测试集与现场评测（2026-12-20）
+
+- **R6 独立测试集**：31 条全新查询（与 R4 零重叠），覆盖 8 类句式/领域：why/what 解释、how-to/排障/预约/安装、对比、时效数据、生活服务、`site:`、英文、中英混合代码。`test/fixtures/quality-queries-r6.mjs` + 任意模块可跑的 `scripts/r6-fresh-eval.mjs`（冷缓存、4s 间隔、JSON 输出）+ 5 条 fixture 契约单测；产物 `docs/r6-eval.json`、`docs/r6-eval.log`、`docs/r6-quality-report.md`。
+- **实测（2026-12-20T06:33–06:35Z）**：31 条 0 错误、时延中位 315 ms；360 全程 302 限流 → 31/31 走 Bing。on-topic@5 **58.7%**、goldHit@3 **51.6%**（R4 47 条集为 92.34%/70.21%）。直连探针确认主因是当前窗口 Bing CN 对大量查询返回“首词坍缩/通用词/无关投毒”（`用FastAPI…`→“用”字典页、`C罗…`→C 语言教程、`2026年世界杯…`→日历/歌单、`how does mRNA…`→“急性”词典页），360 仍被限流；插件现有退化提示能触发，但中文/混合的“按词合并”常退化成整句重查，恢复有限。
+- **改进建议**（见报告 §5）：中文/混合锚点前置重试（直连已证 `为什么高铁没有安全带`→`高铁为什么没有安全带`、`上海迪士尼门票怎么买`→`上海迪士尼门票` 有效）、英文跨索引重试、低质/词典结果降权、对比类多锚点、`site:` 无命中处理与 360/第二引擎恢复。本轮未改 `index.js`；离线套件 **365 tests / 345 pass / 0 fail / 20 todo**。
+
 ## Round-2 已上线能力
 
 - **360 移动端入口**：中文查询主用 `m.so.com/s`（桌面 `www.so.com` 在受限网络会被 302 到验证码页）。解析 `data-pcurl` 卡片（`h3.res-title`、`p.g-main`），桌面 `res-list` 保留兼容。移动端单页（`SO_PAGING_ENABLED = false`）。
@@ -83,7 +89,7 @@
 - **排名融合**：`fuseByRrf`（RRF）+ `bm25Scores` + `rerank` + `selectDiverse`；离线评测 NDCG@5 0.9205（基线 0.9122）。
 - **相关性闸门**：`wholeRuns` / `onTopicSource` / `keepRelevant` / `isWordLookupQuery`。
 
-评测与实测数据见 [docs/r2-quality-report.md](docs/r2-quality-report.md)、[docs/r3-report.md](docs/r3-report.md)、[docs/r4-eval-suite.md](docs/r4-eval-suite.md)、[docs/r4-quality.md](docs/r4-quality.md)、[docs/r5-quality.md](docs/r5-quality.md)；CI/测试矩阵与 todo 结论见 [docs/r3-qa.md](docs/r3-qa.md)。
+评测与实测数据见 [docs/r2-quality-report.md](docs/r2-quality-report.md)、[docs/r3-report.md](docs/r3-report.md)、[docs/r4-eval-suite.md](docs/r4-eval-suite.md)、[docs/r4-quality.md](docs/r4-quality.md)、[docs/r5-quality.md](docs/r5-quality.md)、[docs/r6-quality-report.md](docs/r6-quality-report.md)；CI/测试矩阵与 todo 结论见 [docs/r3-qa.md](docs/r3-qa.md)。
 
 ### 已知限制
 

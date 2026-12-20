@@ -1,0 +1,70 @@
+r6 fresh eval: 31 queries, module=/root/DSH/DSHSerchTool/index.js, delay=4000ms
+ 1/31 why-sky-blue             bing  fallback n=7 on-topic@5=100% gold@3=Y 1576ms
+ 2/31 what-zero-copy           bing  fallback n=1 on-topic@5=100% gold@3=Y 362ms
+ 3/31 mhl-author               bing  fallback n=8 on-topic@5=100% gold@3=Y 413ms
+ 4/31 everest-height           bing  fallback n=3 on-topic@5=100% gold@3=n 343ms
+ 5/31 bullet-train-seatbelt    bing  fallback n=5 on-topic@5=  0% gold@3=n 320ms
+ 6/31 passport-howto           bing  fallback n=2 on-topic@5=100% gold@3=n 299ms
+ 7/31 bsod-fix                 bing  fallback n=6 on-topic@5=100% gold@3=Y 322ms
+ 8/31 disney-ticket            bing  fallback n=7 on-topic@5=  0% gold@3=n 317ms
+ 9/31 install-docker-linux     bing  fallback n=8 on-topic@5= 20% gold@3=Y 315ms
+10/31 redis-memcached          bing  fallback n=8 on-topic@5=100% gold@3=Y 295ms
+11/31 etf-fund                 bing  fallback n=1 on-topic@5=100% gold@3=Y 294ms
+12/31 kaoyan-math              bing  fallback n=8 on-topic@5=100% gold@3=Y 294ms
+13/31 k8s-pod-vs-deployment    bing           n=2 on-topic@5=100% gold@3=Y 974ms
+14/31 spring-festival-2026     bing  fallback n=7 on-topic@5=100% gold@3=Y 302ms
+15/31 worldcup-2026            bing  fallback n=8 on-topic@5=  0% gold@3=n 926ms
+16/31 gdp-2025                 bing  fallback n=8 on-topic@5= 40% gold@3=Y 349ms
+17/31 news-2026-12             bing  fallback n=2 on-topic@5=  0% gold@3=n 309ms
+18/31 ronaldo-club             bing  fallback n=8 on-topic@5=  0% gold@3=n 330ms
+19/31 budget-keyboard-2026     bing           n=8 on-topic@5=  0% gold@3=n 364ms
+20/31 weather-beijing          bing  fallback n=5 on-topic@5=100% gold@3=Y 300ms
+21/31 hypertension-diet        bing  fallback n=6 on-topic@5=100% gold@3=Y 302ms
+22/31 hangzhou-food            bing  fallback n=8 on-topic@5=100% gold@3=n 289ms
+23/31 labor-probation          bing  fallback n=8 on-topic@5= 40% gold@3=Y 287ms
+24/31 site-github-react        bing           n=8 on-topic@5=100% gold@3=n 299ms
+25/31 site-zhihu-ml            bing  fallback n=2 on-topic@5=100% gold@3=Y 305ms
+26/31 center-div-css           bing           n=8 on-topic@5=  0% gold@3=n 283ms
+27/31 quantum-entanglement     bing           n=8 on-topic@5= 20% gold@3=n 318ms
+28/31 mrna-vaccine             bing           n=8 on-topic@5=  0% gold@3=n 296ms
+29/31 excel-mysql              bing  fallback n=8 on-topic@5=100% gold@3=Y 328ms
+30/31 fastapi-websocket        bing  fallback n=8 on-topic@5=  0% gold@3=n 293ms
+31/31 crawler-douban           bing  fallback n=8 on-topic@5=  0% gold@3=n 380ms
+
+category         n   on-topic@5  goldHit@3  forbid  low@3  uniqHost  dup%  snip%   topic%  median ms  errors  fallback
+--------         -   ----------  ---------  ------  -----  --------  ----  -----   ------  ---------  ------  --------
+q-explanation    5   80.0%       60.0%      0       0      4.2       0.0%  100.0%  60.0%   362        0       100.0%
+howto-service    4   55.0%       50.0%      0       0      4.3       0.0%  100.0%  50.0%   316        0       100.0%
+comparison       4   100.0%      100.0%     0       0      4.3       0.0%  100.0%  59.2%   295        0       75.0%
+recency-data     6   23.3%       33.3%      0       0      5.8       0.0%  97.9%   16.7%   340        0       83.3%
+life-services    4   85.0%       75.0%      0       0      5.0       0.0%  100.0%  79.2%   295        0       100.0%
+site-constraint  2   100.0%      50.0%      0       0      3.5       0.0%  100.0%  25.0%   302        0       50.0%
+english          3   6.7%        0.0%       0       0      6.0       0.0%  100.0%  0.0%    296        0       0.0%
+mixed-code       3   33.3%       33.3%      0       1      5.7       0.0%  100.0%  11.1%   328        0       100.0%
+TOTAL            31  58.7%       51.6%      0       1      4.9       0.0%  99.6%   39.9%   315        0       80.7%
+
+worst queries (failureScore desc):
+  0.867  fastapi-websocket            on-topic@5=0.0% gold@3=n n=8 bing (fallback)
+        top3: baike.baidu.com✗, www.hgcha.com✗, zidian.gushici.net✗
+  0.800  worldcup-2026                on-topic@5=0.0% gold@3=n n=8 bing (fallback)
+        top3: www.rili.com.cn✗, pinjia.day✗, www.bilibili.com✗
+  0.800  crawler-douban               on-topic@5=0.0% gold@3=n n=8 bing (fallback)
+        top3: www.hgcha.com✗, zidian.gushici.net✗, pedia.cloud.edu.tw✗
+  0.800  budget-keyboard-2026         on-topic@5=0.0% gold@3=n n=8 bing
+        top3: www.thefreedictionary.com✗, www.merriam-webster.com✗, www.collinsdictionary.com✗
+  0.800  ronaldo-club                 on-topic@5=0.0% gold@3=n n=8 bing (fallback)
+        top3: www.runoob.com✗, www.online-compiler.com✗, www.w3school.com.cn✗
+  0.800  bullet-train-seatbelt        on-topic@5=0.0% gold@3=n n=5 bing (fallback)
+        top3: www.wegame.com.cn✗, www.sohu.com✗, www.hgcha.com✗
+  0.800  disney-ticket                on-topic@5=0.0% gold@3=n n=7 bing (fallback)
+        top3: cmp.whlyj.sh.gov.cn✗, zhuanlan.zhihu.com✗, hk.trip.com✗
+  0.800  news-2026-12                 on-topic@5=0.0% gold@3=n n=2 bing (fallback)
+        top3: wannianlipro.com✗, www.bilibili.com✗
+  0.800  mrna-vaccine                 on-topic@5=0.0% gold@3=n n=8 bing
+        top3: en.m.wiktionary.org✗, dictionary.cambridge.org✗, kotobank.jp✗
+  0.800  center-div-css               on-topic@5=0.0% gold@3=n n=8 bing
+        top3: zh.hinative.com✗, www.zhihu.com✗, hinative.com✗
+
+wrote /tmp/r6-eval.json
+overall: on-topic@5=58.7% goldHit@3=51.6% fallback=80.7% errors=0 median=315ms
+EXIT=0
