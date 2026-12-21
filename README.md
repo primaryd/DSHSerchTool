@@ -148,6 +148,7 @@
 | **R9** | 把 `web-search-craft` skill 的「连字符/带点专名」别名规则内化：10 条种子别名自动改写；`search_alias` 工具让模型补充/停用别名（`pending→active→disabled` 生命周期、校验与频控）；SQLite/内存回退；`site:`/运算符安全；README/测试同步 | 同窗口 Bing 直连：`Counter-Strike Major 历届冠军` 词典页 → `CSGO Major 历届冠军` 官方/百科页；`Counter-Strike Major winners` 同样救回；`Node.js 安装` 无回归；全量测试 **394 条 / 374 通过 / 0 失败 / 20 todo** | [docs/r9-aliases.md](docs/r9-aliases.md) |
 | **R10** | 把配套搜索 Skill `web-search-craft` 收进插件仓库（`skills/web-search-craft/SKILL.md`），README/术语表/文档索引/打包清单/契约测试同步；版本 3.3.1 | Skill 与插件同仓库维护、可一键安装；`package.json` 的 `files` 含 `skills`；全量测试 **397 条 / 377 通过 / 0 失败 / 20 todo** | [docs/r10-skill.md](docs/r10-skill.md) |
 | **R11** | 借鉴 `dsh-free-search`：匿名 AnySearch 质量回退、结果质量门控、relay 链接过滤；子代理热点优化（别名组合匹配与缓存、prepared statements、结果归一化、实体解码快路径、共用标题去重器）；主模型 review 补充 `PRAGMA data_version` 跨连接校验与回归测试 | `DDDMUC dsh-free-search github` 不再只有跑偏的 Bing 结果；确定性冷启动约 1.8×，360 解析约 1.7×，去重约 2.0×，质量评估约 1.5×，别名改写约 4.9×；全量测试 **404 条 / 384 通过 / 0 失败 / 20 todo** | [docs/r11-anysearch.md](docs/r11-anysearch.md) |
+| **R12** | 相关性判定不再把「如何 / 怎么 / 为什么 / 什么」等中文问句框架词当作主题词；只影响主题匹配和过滤，不改实际发送给引擎的 query；新增问句框架回归测试 | 修复「如何在Linux上安装Docker」混入 Sohu 跑题结果的漏洞，实测 7 条结果均与 Docker 相关；全量测试 **408 条 / 388 通过 / 0 失败 / 20 todo** | [docs/r12-question-frames.md](docs/r12-question-frames.md) |
 
 > R4/R5 的 47 条集和 R6 的 31 条集**不是同一套题**，而且 Bing 在不同时间窗口的表现差别很大，所以 92%/94% 和 58.7% 不能直接当成「代码变差了」来比较。
 > R7 起口径更严（on-topic 必须命中具体主题词，gold 域名本身不算 on-topic），R4/R6 的旧数字不能与新口径直接比：
@@ -224,5 +225,6 @@ node scripts/r7-eval.mjs --fixture test/fixtures/quality-queries-r7.mjs --out /t
 | [docs/r9-aliases.md](docs/r9-aliases.md) | R9 专名别名内化：种子表、`search_alias` 工具、生命周期与同窗口实测 |
 | [docs/r10-skill.md](docs/r10-skill.md) | R10 把 `web-search-craft` Skill 收进插件仓库：位置、安装、与插件的关系、一致性测试 |
 | [docs/r11-anysearch.md](docs/r11-anysearch.md) | R11 AnySearch 质量回退、relay 过滤与子代理性能优化 |
+| [docs/r12-question-frames.md](docs/r12-question-frames.md) | R12 中文问句框架词与主题相关性判定修复 |
 | [skills/web-search-craft/SKILL.md](skills/web-search-craft/SKILL.md) | 配套搜索 Skill 源文件（安装到 `~/.dsh/skills/web-search-craft/`） |
 | [docs/releases/README.md](docs/releases/README.md) | Release 发布方案：选定版本、理由、正文与发布脚本 |
