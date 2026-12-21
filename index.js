@@ -2774,6 +2774,27 @@ const QUERY_TOKEN_STOPWORDS = new Set([
   'a', 'an', 'of', 'in', 'on', 'to',
 ])
 
+/**
+ * Chinese question/request frames carry no subject information. They are removed
+ * only from the topic-evidence tokens (and whole runs) used for relevance checks;
+ * the query sent to search engines keeps the user's original wording. Longest
+ * words are tried first so 为什么 / 什么时候 are not partially stripped as 什么.
+ */
+const QUESTION_FRAME_WORDS = [
+  '什么时候', '什么样的', '为什么', '怎么样', '怎么办', '可不可以',
+  '什么', '如何', '怎么', '怎样', '为何', '为啥', '哪些', '哪个', '哪里',
+  '哪儿', '是否', '能否', '能不能', '要不要', '有没有', '是不是', '多少',
+  '请问', '帮我', '我想', '想要', '咋样', '咋办',
+].sort((a, b) => b.length - a.length)
+
+function stripQuestionFrame(run) {
+  let text = run
+  for (const word of QUESTION_FRAME_WORDS) {
+    if (text.includes(word)) text = text.split(word).join('')
+  }
+  return text
+}
+
 function queryTokens(query) {
   const tokens = new Set()
   const { operators, masked: cleaned } = scanSearchOperators(query)
@@ -2784,13 +2805,15 @@ function queryTokens(query) {
     const inner = phrase.slice(1, -1).trim()
     if (inner.length >= 2) tokens.add(inner.toLowerCase())
   }
-  for (const run of cleaned.match(/\p{Script=Han}+/gu) ?? []) {
+  for (const rawRun of cleaned.match(/\p{Script=Han}+/gu) ?? []) {
     // A one-character Han run is almost always a connector or adverb in a mixed
     // query (`Python 和 Java 区别`), not a topic term. Counting it as evidence let
     // any Chinese page containing `和` pass the half-token gate while pages without
     // it were dropped — collapsing that query to a single row. Skip it; a query that
     // is only one character keeps an empty token list and the topic gate stands down.
-    if (run.length === 1) continue
+    if (rawRun.length === 1) continue
+    const run = stripQuestionFrame(rawRun)
+    if (run.length < 2) continue
     if (run.length <= 4) {
       tokens.add(run)
     } else {
@@ -3041,6 +3064,8 @@ function mergeSupplement(primary, secondary, query, limit) {
  */
 function wholeRuns(query) {
   return (query.match(/\p{Script=Han}{3,}/gu) ?? [])
+    .map(stripQuestionFrame)
+    .filter(run => run.length >= 3)
 }
 
 /**
