@@ -50,6 +50,12 @@ function stubBingOnly(handler) {
         headers: { location: 'http://qcaptcha.so.com/?ret=x' },
       })
     }
+    if (host === 'api.anysearch.com') {
+      return new Response(JSON.stringify({ code: 0, data: { results: [] } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
     return handler(url, init)
   })
 }

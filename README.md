@@ -6,7 +6,7 @@
 
 ## 这是什么
 
-- **能搜索**：中文查询先试 360 手机版（`m.so.com`）；手机版被限流时自动换 360 桌面版（`www.so.com`），两个入口都不可用再换 Bing；英文查询直接走 Bing。拿到结果后整理成「标题 + 链接 + 摘要」，并自动去重、排序、过滤明显跑题的内容。R9 起，`Counter-Strike`、`Node.js`、`GPT-4` 这类**连字符/带点专名**会在请求前按别名表自动改写（`Counter-Strike Major` → `CSGO Major`），并在 `content` 里注明。
+- **能搜索**：中文查询先试 360 手机版（`m.so.com`）；手机版被限流时自动换 360 桌面版（`www.so.com`），两个入口都不可用再换 Bing；英文查询直接走 Bing。拿到结果后整理成「标题 + 链接 + 摘要」，并自动去重、排序、过滤明显跑题的内容。R9 起，`Counter-Strike`、`Node.js`、`GPT-4` 这类**连字符/带点专名**会在请求前按别名表自动改写（`Counter-Strike Major` → `CSGO Major`），并在 `content` 里注明。R11 起，本地引擎为空或结果质量明显偏低时，会再用匿名 AnySearch 接口补一次，并过滤它返回的 Google/DuckDuckGo 二次跳转链接。
 - **能抓正文**：给一个网址，它会提取网页正文。优先用纯 HTTP（快、不用启动浏览器）；页面需要浏览器渲染时再启用浏览器。
 - **怎么接入 DSH**：作为 DSH 内置 `web` 服务的 `searchProvider` / `fetchProvider` 运行（provider id：`lightpanda-search`、`lightpanda-article`），**接管官方 `web_search` / `web_fetch`**，不再注册独立搜索工具。`inject` 只声明 `['web']`，不依赖 `tools` 服务；有 `tools` 服务时会额外注册一个 `search_alias` 别名管理工具（给模型补充/停用别名用），没有 `tools` 的宿主也能正常启动（此时只有种子别名生效）。
 - **随时可关**：卸载或禁用本插件后，`web` 配置回落到 DSH 默认提供方。与 `dsh-web-search-playwright` **二选一安装**（两个插件都会 patch `web` 配置，同时启用会互相覆盖）。
@@ -45,6 +45,7 @@
 | **限流 / 验证码（captcha）** | 搜索引擎觉得你请求太频繁，就把你重定向到验证码页面（例如 360 的 `302` 跳到 `qcaptcha.so.com`）。插件识别到后会停下来冷却，或改用 Bing。 |
 | **302** | HTTP 重定向状态码，意思是「你去另一个地址」。360 限流时就会 302 跳到验证码页。 |
 | **回退 / 降级（fallback）** | 首选方案不行时自动改用备用方案，例如 360 → Bing、Lightpanda → Chromium。 |
+| **AnySearch** | 匿名第三方搜索接口，R11 起在本地 360/Bing 为空或结果明显低质时作为最后补位；不替代主链路，也不保证始终可用。 |
 | **解析 / 抽取** | 从搜索引擎结果页或网页的 HTML 里，把标题、链接、摘要、正文这些有用内容挑出来。 |
 | **缓存 / TTL / LRU** | 缓存 = 把抓过的页面存一份，下次直接用；TTL = 缓存多久算过期（页面缓存是 8 分钟）；LRU = 缓存满了先删「最久没被用过」的。 |
 | **单飞（single-flight）** | 同一时刻有多个相同请求时，只真正发一次，其他请求等这一次的结果，避免重复抓取。 |
@@ -88,6 +89,7 @@
 | `fetchTimeoutMs` | `30000` | 一次抓正文最多等多久（1000–120000 毫秒）。 |
 | `maxConcurrency` | `4` | 最多同时跑几个搜索（1–16）。 |
 | `idleMs` | `300000`（5 分钟） | 浏览器空闲多久后自动关闭（0–3600000 毫秒）。 |
+| `anysearchFallback` | `true` | 本地引擎为空或结果质量明显偏低时，是否用匿名 AnySearch 接口补一次；设为 `false` 即完全恢复旧行为。 |
 
 - 单次搜索的 `maxResults` 会被限制在 1–20，默认 8；超出会截断并标记 `truncated: true`。
 - 返回的来源字段只有 `url`、`title`、`snippet`、`summary`、`publishedAt` 这几个；另外结果顶部可能带 `truncated` 标记。
@@ -98,6 +100,7 @@
 ### 搜索
 
 - **先试 360 手机版，再换桌面版，最后换 Bing**：中文查询默认走 360 手机版（`m.so.com`）；手机版被限流（302 到验证码页或返回限流页）时，只冷却手机版入口并立刻改用 360 桌面版（`www.so.com`）重试同一页；两个入口都不可用才回退 Bing。英文查询直接走 Bing。
+- **质量回退（R11）**：本地引擎都为空、退化改写仍失败、或结果明显低质（空/主题词覆盖不足/大量重复/垃圾域名）时，额外调用一次 AnySearch；只有候选质量明显更好才替换，当前结果只是偏少时最多融合几行，不覆盖健康结果。AnySearch 超时 12 秒，429 后冷却 5 分钟，失败时保持原有结果或错误。
 - **360 限速保护**：手机版与桌面版各自独立冷却（默认约 1.2 秒请求间隔、90 秒内最多 3 次、连续被限流从 60 秒起步指数退避）；单 host 被限流不会把整个 360 引擎打入冷却；360 健康时最多翻 2 页（`pn=2`），分页也受 90 秒健康预算约束。
 - **没有 Playwright 也能工作**：HTTP 搜索与静态页抓取不依赖任何浏览器；需要浏览器腿而宿主机没有 Playwright 时，插件会跳过浏览器并用 HTTP 侧的原因返回结果/错误，不再报 `cannot load playwright`。
 - **结果整理**：标准化 → 去重 → 排序（RRF/BM25/质量因素）→ 过滤跑题 → 按需处理年份和 `site:`。
@@ -144,6 +147,7 @@
 | **R8** | 360 双端点容错（手机版限流自动切桌面版，保留 `pn=2` 分页）；改为 provider 模式替换内置 `web_search`/`web_fetch`（不再独立 Tool，修复 `tools` inject 启动错误）；Playwright 可选化（无 Playwright 也能纯 HTTP 搜索/抓静态页）；契约与无 Playwright 回归测试 | 同窗口对比旧插件：「历年CS Major冠军」**3 条 → 8 条**；全量测试 **389 条 / 369 通过 / 0 失败 / 20 todo**；`PLAYWRIGHT_MODULE=/nonexistent` 下同样 369 通过；profile 已切到本插件 | [docs/r8-quality.md](docs/r8-quality.md) |
 | **R9** | 把 `web-search-craft` skill 的「连字符/带点专名」别名规则内化：10 条种子别名自动改写；`search_alias` 工具让模型补充/停用别名（`pending→active→disabled` 生命周期、校验与频控）；SQLite/内存回退；`site:`/运算符安全；README/测试同步 | 同窗口 Bing 直连：`Counter-Strike Major 历届冠军` 词典页 → `CSGO Major 历届冠军` 官方/百科页；`Counter-Strike Major winners` 同样救回；`Node.js 安装` 无回归；全量测试 **394 条 / 374 通过 / 0 失败 / 20 todo** | [docs/r9-aliases.md](docs/r9-aliases.md) |
 | **R10** | 把配套搜索 Skill `web-search-craft` 收进插件仓库（`skills/web-search-craft/SKILL.md`），README/术语表/文档索引/打包清单/契约测试同步；版本 3.3.1 | Skill 与插件同仓库维护、可一键安装；`package.json` 的 `files` 含 `skills`；全量测试 **397 条 / 377 通过 / 0 失败 / 20 todo** | [docs/r10-skill.md](docs/r10-skill.md) |
+| **R11** | 借鉴 `dsh-free-search`：匿名 AnySearch 质量回退、结果质量门控、relay 链接过滤；子代理热点优化（别名组合匹配与缓存、prepared statements、结果归一化、实体解码快路径、共用标题去重器）；主模型 review 补充 `PRAGMA data_version` 跨连接校验与回归测试 | `DDDMUC dsh-free-search github` 不再只有跑偏的 Bing 结果；确定性冷启动约 1.8×，360 解析约 1.7×，去重约 2.0×，质量评估约 1.5×，别名改写约 4.9×；全量测试 **404 条 / 384 通过 / 0 失败 / 20 todo** | [docs/r11-anysearch.md](docs/r11-anysearch.md) |
 
 > R4/R5 的 47 条集和 R6 的 31 条集**不是同一套题**，而且 Bing 在不同时间窗口的表现差别很大，所以 92%/94% 和 58.7% 不能直接当成「代码变差了」来比较。
 > R7 起口径更严（on-topic 必须命中具体主题词，gold 域名本身不算 on-topic），R4/R6 的旧数字不能与新口径直接比：
@@ -219,5 +223,6 @@ node scripts/r7-eval.mjs --fixture test/fixtures/quality-queries-r7.mjs --out /t
 | [docs/r8-quality.md](docs/r8-quality.md) | R8 360 双端点容错、Playwright 可选化、provider 模式替换内置 `web_search` 与实测对比 |
 | [docs/r9-aliases.md](docs/r9-aliases.md) | R9 专名别名内化：种子表、`search_alias` 工具、生命周期与同窗口实测 |
 | [docs/r10-skill.md](docs/r10-skill.md) | R10 把 `web-search-craft` Skill 收进插件仓库：位置、安装、与插件的关系、一致性测试 |
+| [docs/r11-anysearch.md](docs/r11-anysearch.md) | R11 AnySearch 质量回退、relay 过滤与子代理性能优化 |
 | [skills/web-search-craft/SKILL.md](skills/web-search-craft/SKILL.md) | 配套搜索 Skill 源文件（安装到 `~/.dsh/skills/web-search-craft/`） |
 | [docs/releases/README.md](docs/releases/README.md) | Release 发布方案：选定版本、理由、正文与发布脚本 |

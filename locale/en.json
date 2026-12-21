@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Lightpanda local web search",
-    "description": "Adds a standalone local web search provider (Lightpanda with Chromium fallback) and adds a lightpanda_search tool. It never changes DSH's official web search; enable it only when you want to select the lightpanda-search / lightpanda-article provider in Web search settings. Disabling the plugin removes its providers and tool again."
+    "description": "Adds a standalone local web search provider (Bing/360 over HTTP, with optional Lightpanda/Chromium fallback, and an anonymous AnySearch quality fallback) and a search_alias management tool. It never changes DSH's official web search; enable it only when you want to select the lightpanda-search / lightpanda-article provider in Web search settings. Disabling the plugin removes its providers and tool again."
   }
 }

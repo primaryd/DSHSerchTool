@@ -10,11 +10,13 @@ import './setup-cache.mjs'
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+let DatabaseSync
+try { ({ DatabaseSync } = await import('node:sqlite')) } catch {}
 import { createHarness, stubFetch } from './helpers.mjs'
 import { SEARCH_OPERATOR_RE, LOW_CONFIDENCE_NOTICE, runSearch } from '../index.js'
 import {
   applyQueryAliases, createAliasRule, setAliasRuleEnabled, loadAliasRules,
-  recordAliasOutcome, SEED_ALIAS_RULES, __resetAliasStoreForTests,
+  recordAliasOutcome, SEED_ALIAS_RULES, ALIAS_DB_PATH, __resetAliasStoreForTests,
 } from '../aliases.js'
 
 /** A minimal Bing-shaped result page the parser understands. */
@@ -34,6 +36,12 @@ function stubBingOnly(handler) {
       return new Response(null, {
         status: 302,
         headers: { location: 'http://qcaptcha.so.com/?ret=x' },
+      })
+    }
+    if (host === 'api.anysearch.com') {
+      return new Response(JSON.stringify({ code: 0, data: { results: [] } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
       })
     }
     return handler(url, init)
@@ -113,6 +121,30 @@ test('model aliases validate, promote on success and auto-disable after failures
   assert.equal(reenabled.status, 'pending')
   assert.equal(reenabled.successes, 0)
   assert.equal(applyQueryAliases('ASP.NET Core', SEARCH_OPERATOR_RE).query, 'ASPNet Core')
+})
+
+test('alias cache notices rules committed by another database connection', { skip: DatabaseSync ? false : 'requires node:sqlite (Node 22.5+)' }, () => {
+  __resetAliasStoreForTests()
+  const stamp = Date.now()
+  const from = `Ext.Proc-${stamp}`
+  const to = `ExtProc${stamp}`
+  applyQueryAliases('Node.js guide', SEARCH_OPERATOR_RE)
+  const db = new DatabaseSync(ALIAS_DB_PATH)
+  try {
+    const now = new Date().toISOString()
+    db.prepare(`
+      INSERT INTO search_aliases
+        (from_term, to_term, kind, priority, status, source, evidence, created_at, updated_at)
+      VALUES (?, ?, 'alias', 80, 'active', 'model', ?, ?, ?)
+    `).run(from, to, 'external connection test', now, now)
+    const result = applyQueryAliases(`${from} guide`, SEARCH_OPERATOR_RE)
+    assert.equal(result.query, `${to} guide`)
+    assert.equal(loadAliasRules().find(rule => rule.from === from)?.to, to)
+  } finally {
+    db.prepare('DELETE FROM search_aliases WHERE from_term = ? AND to_term = ?').run(from, to)
+    db.close()
+    __resetAliasStoreForTests()
+  }
 })
 
 test('search_alias tool is registered, validates input and manages aliases', async () => {

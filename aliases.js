@@ -51,14 +51,45 @@ let aliasDbFailed = false
 const aliasMemoryRules = []
 let aliasMemoryNextId = 1
 const aliasAddTimes = []
+const aliasExactCache = new Map()
+const aliasStatements = new Map()
+let aliasRulesCache
+let aliasRulesVersion
+let aliasMatcherCache
+let aliasMatcherRules
 
 function escapeAliasRegex(text) {
   return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-/** Whole-token match: not inside an ASCII word (so `GPT-4` never matches `GPT-4o`). */
-function aliasRuleRegex(from) {
-  return new RegExp(`(?<![A-Za-z0-9])${escapeAliasRegex(from)}(?![A-Za-z0-9])`, 'gi')
+/** Case-insensitive exact match for one rule, used to name the winning alternative. */
+function aliasExactRegex(from) {
+  return aliasExactCache.get(from)
+    ?? aliasExactCache.set(from, new RegExp(`^${escapeAliasRegex(from)}$`, 'i')).get(from)
+}
+
+function invalidateAliasRulesCache() {
+  aliasRulesCache = undefined
+  aliasRulesVersion = undefined
+  aliasMatcherCache = undefined
+  aliasMatcherRules = undefined
+}
+
+/** SQLite bumps data_version when another connection commits; prepare it once per file. */
+function aliasDataVersion() {
+  try {
+    return preparedAliasStatement('PRAGMA data_version')?.get()?.data_version
+  } catch {
+    return undefined
+  }
+}
+
+/** Compile each SQL statement once per connection; sequential use needs no re-prepare. */
+function preparedAliasStatement(sql) {
+  const db = getAliasDb()
+  if (!db) return undefined
+  if (!aliasStatements.has(sql)) aliasStatements.set(sql, db.prepare(sql))
+  return aliasStatements.get(sql)
 }
 
 function normalizeAliasRow(row) {
@@ -121,14 +152,27 @@ function getAliasDb() {
 }
 
 /** All rules, ordered by priority; falls back to the in-code seed plus memory rules. */
-function loadAliasRules() {
+function loadAliasRulesInternal() {
   const db = getAliasDb()
+  if (aliasRulesCache !== undefined) {
+    if (!db) return aliasRulesCache
+    const version = aliasDataVersion()
+    if (version !== undefined && version === aliasRulesVersion) return aliasRulesCache
+  }
+  let cacheFallback = !db
   if (db) {
     try {
-      const rows = db.prepare('SELECT * FROM search_aliases ORDER BY priority DESC, length(from_term) DESC, id ASC').all()
-      if (rows.length > 0) return rows.map(normalizeAliasRow)
+      const rows = preparedAliasStatement('SELECT * FROM search_aliases ORDER BY priority DESC, length(from_term) DESC, id ASC').all()
+      if (rows.length > 0) {
+        aliasRulesCache = rows.map(normalizeAliasRow)
+        aliasRulesVersion = aliasDataVersion()
+        return aliasRulesCache
+      }
+      cacheFallback = true
     } catch {
       // A damaged database must not take search down: fall through to the built-in seed.
+      aliasRulesCache = undefined
+      aliasRulesVersion = undefined
     }
   }
   const fallback = SEED_ALIAS_RULES.map((rule, index) => ({
@@ -143,33 +187,70 @@ function loadAliasRules() {
     successes: 0,
     failures: 0,
   }))
-  return [...fallback, ...aliasMemoryRules.map(rule => ({ ...rule }))]
+  const rules = [...fallback, ...aliasMemoryRules.map(rule => ({ ...rule }))]
+  if (!cacheFallback) return rules
+  aliasRulesCache = rules
+  aliasRulesVersion = db ? aliasDataVersion() : undefined
+  return rules
+}
+
+/** Public view: a fresh copy each call, as before the internal cache existed. */
+function loadAliasRules() {
+  return loadAliasRulesInternal().map(rule => ({ ...rule }))
+}
+
+/**
+ * One alternation regex for the active/pending rules. Rules are ordered by the same
+ * precedence the old per-rule matcher sorted matches with (priority desc, longer `from`
+ * first, active before pending, then load order), so the leftmost alternative at a
+ * position is the rule the old sort would have picked there.
+ */
+function buildAliasMatcher(rules) {
+  const ordered = rules
+    .map((rule, index) => ({ rule, index }))
+    .filter(({ rule }) => (rule.status === 'active' || rule.status === 'pending') && rule.from && rule.to)
+    .sort((a, b) => b.rule.priority - a.rule.priority
+      || b.rule.from.length - a.rule.from.length
+      || (a.rule.status === 'active' ? 0 : 1) - (b.rule.status === 'active' ? 0 : 1)
+      || a.index - b.index)
+    .map(({ rule }) => rule)
+  if (ordered.length === 0) return null
+  const alternation = ordered.map(rule => escapeAliasRegex(rule.from)).join('|')
+  return {
+    rules: ordered,
+    regex: new RegExp(`(?<![A-Za-z0-9])(?:${alternation})(?![A-Za-z0-9])`, 'gi'),
+  }
+}
+
+function currentAliasMatcher() {
+  const rules = loadAliasRulesInternal()
+  if (aliasMatcherCache === undefined || aliasMatcherRules !== rules) {
+    aliasMatcherCache = buildAliasMatcher(rules)
+    aliasMatcherRules = rules
+  }
+  return aliasMatcherCache ?? undefined
 }
 
 /** Replace aliases in one non-operator segment; returns the applied rules in order. */
-function applyAliasRulesToSegment(segment, rules) {
-  if (!segment) return { text: '', applied: [] }
+function applyAliasRulesToSegment(segment, matcher) {
+  if (!segment || matcher === undefined) return { text: segment, applied: [] }
   const matches = []
-  for (const rule of rules) {
-    if (!rule?.from || !rule?.to) continue
-    for (const match of segment.matchAll(aliasRuleRegex(rule.from))) {
-      matches.push({ start: match.index, end: match.index + match[0].length, rule })
+  for (const match of segment.matchAll(matcher.regex)) {
+    for (const rule of matcher.rules) {
+      if (rule.from.length === match[0].length && aliasExactRegex(rule.from).test(match[0])) {
+        matches.push({ start: match.index, end: match.index + match[0].length, rule })
+        break
+      }
     }
   }
   if (matches.length === 0) return { text: segment, applied: [] }
-  matches.sort((a, b) => a.start - b.start
-    || b.rule.priority - a.rule.priority
-    || b.rule.from.length - a.rule.from.length
-    || (a.rule.status === 'active' ? -1 : 1))
-  let cursor = 0
   let out = ''
   let pos = 0
   const applied = []
   for (const match of matches) {
-    if (match.start < cursor) continue
+    if (match.start < pos) continue
     out += segment.slice(pos, match.start) + match.rule.to
     pos = match.end
-    cursor = match.end
     applied.push({
       id: match.rule.id,
       from: match.rule.from,
@@ -190,20 +271,20 @@ function applyAliasRulesToSegment(segment, rules) {
  */
 function applyQueryAliases(query, operatorRegex) {
   const text = typeof query === 'string' ? query : ''
-  const rules = loadAliasRules().filter(rule => rule.status === 'active' || rule.status === 'pending')
-  if (!text || rules.length === 0) return { query: text, applied: [] }
+  const matcher = currentAliasMatcher()
+  if (!text || matcher === undefined) return { query: text, applied: [] }
   let out = ''
   let last = 0
   const applied = []
   const matches = operatorRegex ? [...text.matchAll(operatorRegex)] : []
   for (const match of matches) {
     const start = match.index
-    const part = applyAliasRulesToSegment(text.slice(last, start), rules)
+    const part = applyAliasRulesToSegment(text.slice(last, start), matcher)
     out += part.text + match[0]
     applied.push(...part.applied)
     last = start + match[0].length
   }
-  const tail = applyAliasRulesToSegment(text.slice(last), rules)
+  const tail = applyAliasRulesToSegment(text.slice(last), matcher)
   out += tail.text
   applied.push(...tail.applied)
   return { query: out, applied }
@@ -259,13 +340,14 @@ function createAliasRule({ from, to, evidence } = {}) {
   const db = getAliasDb()
   if (db) {
     try {
-      const result = db.prepare(`
+      const result = preparedAliasStatement(`
         INSERT INTO search_aliases
           (from_term, to_term, kind, priority, status, source, evidence, created_at, updated_at)
         VALUES (?, ?, 'alias', ?, 'pending', 'model', ?, ?, ?)
       `).run(fromRaw, toRaw, ALIAS_MODEL_PRIORITY, evidenceRaw, nowIso, nowIso)
       const id = Number(result.lastInsertRowid)
       aliasAddTimes.push(Date.now())
+      invalidateAliasRulesCache()
       return {
         ok: true,
         message: `已记录为待确认别名 #${id}：${fromRaw} → ${toRaw}（pending）。它会在后续检索中被试用：首次成功命中后晋升 active；连续失败会被自动停用。可用 action=list 查看。`,
@@ -289,6 +371,7 @@ function createAliasRule({ from, to, evidence } = {}) {
   }
   aliasMemoryRules.push(rule)
   aliasAddTimes.push(Date.now())
+  invalidateAliasRulesCache()
   return {
     ok: true,
     message: `已记录为待确认别名 #${rule.id}：${fromRaw} → ${toRaw}（pending，当前数据库不可用，仅本次会话有效）。首次成功命中后晋升 active；连续失败会被自动停用。`,
@@ -310,9 +393,9 @@ function setAliasRuleEnabled(id, enabled) {
   if (db) {
     try {
       if (enabled) {
-        db.prepare(`UPDATE search_aliases SET status = 'pending', successes = 0, failures = 0, updated_at = ? WHERE id = ? AND source = 'model'`).run(nowIso, numericId)
+        preparedAliasStatement(`UPDATE search_aliases SET status = 'pending', successes = 0, failures = 0, updated_at = ? WHERE id = ? AND source = 'model'`).run(nowIso, numericId)
       } else {
-        db.prepare(`UPDATE search_aliases SET status = 'disabled', updated_at = ? WHERE id = ? AND source = 'model'`).run(nowIso, numericId)
+        preparedAliasStatement(`UPDATE search_aliases SET status = 'disabled', updated_at = ? WHERE id = ? AND source = 'model'`).run(nowIso, numericId)
       }
     } catch (error) {
       return { ok: false, message: `更新别名数据库失败：${error?.message ?? error}` }
@@ -328,6 +411,7 @@ function setAliasRuleEnabled(id, enabled) {
       memory.status = 'disabled'
     }
   }
+  invalidateAliasRulesCache()
   return {
     ok: true,
     message: enabled
@@ -355,14 +439,14 @@ function recordAliasOutcome(applied, success) {
     if (db && Number.isInteger(item.id) && item.id > 0) {
       try {
         if (success) {
-          db.prepare(`
+          preparedAliasStatement(`
             UPDATE search_aliases
             SET hits = hits + 1, successes = successes + 1, updated_at = ?,
                 status = CASE WHEN source = 'model' AND status = 'pending' THEN 'active' ELSE status END
             WHERE id = ?
           `).run(nowIso, item.id)
         } else {
-          db.prepare(`
+          preparedAliasStatement(`
             UPDATE search_aliases
             SET hits = hits + 1, failures = failures + 1, updated_at = ?,
                 status = CASE
@@ -372,6 +456,7 @@ function recordAliasOutcome(applied, success) {
             WHERE id = ?
           `).run(nowIso, item.id)
         }
+        mirrorAliasOutcomeInCache(item.id, success)
       } catch {
         // Counting is best-effort; a statistics write must never fail a search.
       }
@@ -388,7 +473,26 @@ function recordAliasOutcome(applied, success) {
       if (memory.status === 'pending' && memory.failures >= 2) memory.status = 'disabled'
       else if (memory.status === 'active' && memory.failures >= 3 && memory.failures > memory.successes) memory.status = 'disabled'
     }
+    mirrorAliasOutcomeInCache(item.id, success)
   }
+}
+
+/** Keep the cached rule view in step with a counter/status write without a DB reload. */
+function mirrorAliasOutcomeInCache(itemId, success) {
+  if (aliasRulesCache === undefined) return
+  const cached = aliasRulesCache.find(rule => rule.id === itemId)
+  if (!cached) return
+  const previousStatus = cached.status
+  cached.hits += 1
+  if (success) {
+    cached.successes += 1
+    if (cached.source === 'model' && cached.status === 'pending') cached.status = 'active'
+  } else {
+    cached.failures += 1
+    if (cached.source === 'model' && cached.status === 'pending' && cached.failures >= 2) cached.status = 'disabled'
+    else if (cached.source === 'model' && cached.status === 'active' && cached.failures >= 3 && cached.failures > cached.successes) cached.status = 'disabled'
+  }
+  if (cached.status !== previousStatus) aliasMatcherCache = undefined
 }
 
 function aliasRulesView(rules) {
@@ -498,10 +602,12 @@ function registerAliasTool(ctx) {
 function __resetAliasStoreForTests() {
   try { aliasDb?.close?.() } catch {}
   aliasDb = undefined
+  aliasStatements.clear()
   aliasDbFailed = false
   aliasMemoryRules.length = 0
   aliasMemoryNextId = 1
   aliasAddTimes.length = 0
+  invalidateAliasRulesCache()
 }
 
 export {

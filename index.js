@@ -125,6 +125,13 @@ const MAX_TERMS = 2
 const ENGINE_COOLDOWN_MS = 10 * 60_000
 /** Try the fallback engine only when at least this much budget is left. */
 const MIN_FALLBACK_REMAINING_MS = 5000
+/** Anonymous AnySearch endpoint used as a quality-gated third engine. */
+const ANYSEARCH_URL = 'https://api.anysearch.com/v1/search'
+const ANYSEARCH_TIMEOUT_MS = 12000
+/** Skip AnySearch for a while after the service rate-limits this host. */
+const ANYSEARCH_COOLDOWN_MS = 5 * 60_000
+/** A candidate must beat the current answer by this coverage margin to replace it. */
+const ANYSEARCH_QUALITY_MARGIN = 0.05
 /**
  * An engine sometimes answers 200 with a completely empty body — measured on cn.bing.com
  * at roughly 30% of requests. The body is not an interstitial and carries no result rows,
@@ -321,21 +328,6 @@ function soProbeCooldownMs() {
 }
 
 /**
- * Record a 360 rate-limit answer and rest the engine.
- *
- * The cooldown is written to `engineBlockedUntil` as well, so every existing caller that
- * asks "is this engine usable?" (runSearch's primary/secondary pick, runTermSearch,
- * attemptSearchHttp's own guard) sees one consistent answer. It is shorter than the
- * generic 10-minute challenge cooldown because qcaptcha sheds load and recovers; the
- * doubling backoff stops a still-refusing host from being probed once per search.
- */
-function markSoBlocked(reason) {
-  noteSoOutcome(true)
-  engineBlockedUntil.set('so', Date.now() + soProbeCooldownMs())
-  return reason
-}
-
-/**
  * Serialise 360 requests behind `SO_REQUEST_GAP_MS`.
  *
  * One promise chain for the process: page 2 of query A and page 1 of query B must not
@@ -515,12 +507,10 @@ function normalizeSearchResult(result, limit) {
     if (typeof source.publishedAt === 'string') clean.publishedAt = source.publishedAt
     sources.push(clean)
   }
-  const validSources = (result?.sources ?? []).filter(source => source && typeof source.url === 'string' && source.url)
-  const truncated = Boolean(result?.truncated) || new Set(validSources.map(s => s.url)).size > limit
   return {
     ...(typeof result?.content === 'string' ? { content: result.content } : {}),
     sources: sources.slice(0, limit),
-    truncated,
+    truncated: Boolean(result?.truncated) || sources.length > limit,
   }
 }
 
@@ -1140,6 +1130,9 @@ export function __browserState() {
 // launch a fresh browser for an in-flight search's fallback attempt.
 // (Single-profile assumption: one fiber per loaded module in this Host.)
 let disposed = false
+// Quality-gated AnySearch fallback. The config can turn the third-party relay off
+// for deployments that require every search to stay on the local engines.
+let anysearchFallbackEnabled = true
 // Engines that recently answered with a bot challenge are skipped until this time,
 // so a throttled engine falls through to the other one instead of failing searches.
 const engineBlockedUntil = new Map()
@@ -2031,7 +2024,12 @@ async function fetchEnginePageUnshared(engine, query, page, deadline, signal, op
 
 /** Decode the HTML entities the engines emit inside titles and snippets. */
 function decodeEntities(text) {
-  return text
+  if (!/[&<]/.test(text)) return text.replace(/\s+/g, ' ').trim()
+  let value = text
+  // Only run the markup-protection pass when the input can actually contain markup or
+  // an escaped angle bracket; most snippets skip five whole-document regex scans.
+  if (value.includes('<') || /&(?:lt|gt|#(?:60|62|x3[ce]));/i.test(value)) {
+    value = value
     // Strip real markup FIRST. Entities that decode to `<`/`>` are data, not
     // markup: protect them with sentinels so the strip cannot eat `x&lt;y&gt;`,
     // then restore them as data for the decode pass. The old single pass left
@@ -2042,33 +2040,24 @@ function decodeEntities(text) {
     .replace(/<[^>]+>/g, '')
     .replace(/\u0001/g, '<')
     .replace(/\u0002/g, '>')
-    .replace(/&nbsp;|&ensp;|&emsp;|&thinsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    // Second pass: `&amp;lt;` → `&lt;` → `<`. Bounded (two rounds) so hostile
-    // input cannot make the decode loop unbounded; stray `<` from the result
-    // cannot become markup because tags were already stripped.
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&#x([0-9a-f]+);/gi, (full, hex) => {
-      try {
-        const cp = Number.parseInt(hex, 16)
-        if (!Number.isFinite(cp) || cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return full
-        return String.fromCodePoint(cp)
-      } catch { return full }
-    })
-    .replace(/&#(\d+);/g, (full, dec) => {
-      try {
-        const cp = Number(dec)
-        if (!Number.isFinite(cp) || cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return full
-        return String.fromCodePoint(cp)
-      } catch { return full }
-    })
-    .replace(/\s+/g, ' ')
-    .trim()
+  }
+  if (text.includes('&')) {
+    value = value
+      .replace(/&nbsp;|&ensp;|&emsp;|&thinsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'")
+      // Second pass: `&amp;lt;` → `&lt;` → `<`. Bounded (two rounds) so hostile
+      // input cannot make the decode loop unbounded; stray `<` from the result
+      // cannot become markup because tags were already stripped.
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&#x([0-9a-f]+);/gi, (full, hex) => codePointEntity(hex, 16, '\u0000') ?? full)
+      .replace(/&#(\d+);/g, (full, dec) => codePointEntity(dec, 10, '\u0000') ?? full)
+  }
+  return value.replace(/\s+/g, ' ').trim()
 }
 
 /**
@@ -2096,15 +2085,18 @@ function unwrapBingRedirect(rawUrl) {
  * common tracking parameters, so the same article from two pages (or with a
  * `utm_*` suffix) occupies one result slot rather than two.
  */
+function canonicalUrlKeyFromUrl(u) {
+  u.hash = ''
+  u.hostname = u.hostname.toLowerCase()
+  for (const key of [...u.searchParams.keys()]) {
+    if (/^(utm_|fbclid$|gclid$|msclkid$|igshid$|spm$|_ga$|ref$)/i.test(key)) u.searchParams.delete(key)
+  }
+  return u.toString()
+}
+
 function canonicalUrlKey(rawUrl) {
   try {
-    const u = new URL(rawUrl)
-    u.hash = ''
-    u.hostname = u.hostname.toLowerCase()
-    for (const key of [...u.searchParams.keys()]) {
-      if (/^(utm_|fbclid$|gclid$|msclkid$|igshid$|spm$|_ga$|ref$)/i.test(key)) u.searchParams.delete(key)
-    }
-    return u.toString()
+    return canonicalUrlKeyFromUrl(new URL(rawUrl))
   } catch {
     return String(rawUrl)
   }
@@ -2123,29 +2115,28 @@ function canonicalUrlKey(rawUrl) {
  * click/redirect hosts (`bing.com/aclick`, `bing.com/ck/a`) are ads or interstitials
  * and are likewise not citeable.
  */
+function isEngineInternalHost(host) {
+  // Bing ads and interstitials live on bing.com itself; 360 lives on so/360 hosts.
+  if (host === 'bing.com' || host.endsWith('.bing.com')) return true
+  const onEngine = host === 'so.com' || host.endsWith('.so.com')
+    || host === '360kan.com' || host.endsWith('.360kan.com')
+    || host === '360.com' || host.endsWith('.360.com')
+    || host === '360.cn' || host.endsWith('.360.cn')
+  if (!onEngine) return false
+  // The whole host is engine-owned: verticals, aggregators, redirectors and translation
+  // pages all live there, and none of them is an article the caller can cite.
+  return true
+}
+
 function isEngineInternal(itemUrl) {
   try {
-    const parsed = new URL(itemUrl)
-    const host = parsed.hostname
-    // Bing ads and interstitials live on bing.com itself; 360 lives on so/360 hosts.
-    if (host === 'bing.com' || host.endsWith('.bing.com')) return true
-    const onEngine = host === 'so.com' || host.endsWith('.so.com')
-      || host === '360kan.com' || host.endsWith('.360kan.com')
-      || host === '360.com' || host.endsWith('.360.com')
-      || host === '360.cn' || host.endsWith('.360.cn')
-    if (!onEngine) return false
-    // The whole host is engine-owned: verticals, aggregators, redirectors and translation
-    // pages all live there, and none of them is an article the caller can cite.
-    return true
+    return isEngineInternalHost(new URL(itemUrl).hostname)
   } catch {
     return true
   }
 }
 
-/** Shared noise filter for rows parsed out of raw HTML. */
-function keepSource(item) {
-  if (!item.url.startsWith('http') || isEngineInternal(item.url) || !item.title) return false
-  const title = item.title
+function keepSourceTitle(title) {
   if (/[{};]\s*[a-z-]+\s*:/.test(title)) return false
   // Related-search prompts ("people also ask", "related searches") are not
   // citeable pages even when their anchor happens to be absolute.
@@ -2155,6 +2146,34 @@ function keepSource(item) {
   if (/^[\d.]+$/.test(title)) return false
   if (!/[\p{L}\p{Script=Han}]/u.test(title)) return false
   return title.length <= 200
+}
+
+/** Shared noise filter for rows parsed out of raw HTML. */
+function keepSource(item) {
+  if (!item.url.startsWith('http') || !item.title) return false
+  let host
+  try {
+    host = new URL(item.url).hostname
+  } catch {
+    return false
+  }
+  return !isEngineInternalHost(host) && keepSourceTitle(item.title)
+}
+
+/**
+ * `keepSource` plus the canonical key from the same URL parse, for the parser
+ * finalisation path. Returns undefined when the row is rejected.
+ */
+function keepSourceKey(item) {
+  if (!item.url.startsWith('http') || !item.title) return undefined
+  let parsed
+  try {
+    parsed = new URL(item.url)
+  } catch {
+    return undefined
+  }
+  if (isEngineInternalHost(parsed.hostname) || !keepSourceTitle(item.title)) return undefined
+  return canonicalUrlKeyFromUrl(parsed)
 }
 
 /**
@@ -2185,13 +2204,56 @@ function absoluteResultUrl(rawUrl, base = 'https://www.bing.com/') {
 function finalizeSources(sources) {
   const seen = new Set()
   return sources.filter((item) => {
-    if (!keepSource(item)) return false
-    const key = canonicalUrlKey(item.url)
+    const key = keepSourceKey(item)
+    if (key === undefined) return false
     if (seen.has(key)) return false
     seen.add(key)
     return true
   })
 }
+
+/**
+ * Split `html` after every opening tag matched by `stickyPattern`, the same way
+ * `html.split(globalRegex).slice(1)` does, but without letting the regex engine scan
+ * the whole document from the start. We walk candidate `<tag` positions with
+ * `indexOf` and run the full sticky pattern only at those positions.
+ */
+function splitBlocksAtTags(html, tags, stickyPattern) {
+  const candidates = tags.map((tag) => ({
+    open: `<${tag}`,
+    step: tag.length + 1,
+    pos: html.indexOf(`<${tag}`),
+  }))
+  const blocks = []
+  let lastEnd = -1
+  for (;;) {
+    let best = -1
+    for (let i = 0; i < candidates.length; i++) {
+      const p = candidates[i].pos
+      if (p === -1) continue
+      if (best === -1 || p < candidates[best].pos) best = i
+    }
+    if (best === -1) break
+    const start = candidates[best].pos
+    candidates[best].pos = html.indexOf(candidates[best].open, start + candidates[best].step)
+    stickyPattern.lastIndex = start
+    const match = stickyPattern.exec(html)
+    if (!match) continue
+    const end = stickyPattern.lastIndex
+    // A global match consumes any candidate opening inside the matched tag.
+    for (const candidate of candidates) {
+      if (candidate.pos !== -1 && candidate.pos < end) candidate.pos = html.indexOf(candidate.open, end)
+    }
+    if (lastEnd !== -1) blocks.push(html.slice(lastEnd, start))
+    lastEnd = end
+  }
+  if (lastEnd !== -1) blocks.push(html.slice(lastEnd))
+  return blocks
+}
+
+const BING_BLOCK_TAG = /<(?:li|div)[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>/iy
+const SO_CARD_TAG = /<div\b[^>]*\bdata-pcurl=["']([^"']+)["'][^>]*>/iy
+const SO_LIST_TAG = /<li[^>]*class=["'][^"']*\bres-list\b[^"']*["']\s*[^>]*>/iy
 
 /** Result rows from a Bing HTML response. */
 function parseBingHtml(html) {
@@ -2200,7 +2262,7 @@ function parseBingHtml(html) {
   // attributes, single quotes, and unquoted `data-id iid=...` markers that Bing
   // emits on international pages. Ads (`b_ad`), answers (`b_ans`) and related
   // lists are separate classes and are never split into rows.
-  for (const block of html.split(/<(?:li|div)[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>/i).slice(1)) {
+  for (const block of splitBlocksAtTags(html, ['li', 'div'], BING_BLOCK_TAG)) {
     // Belt and braces: a nested b_algoSlug inside a row must not become a row.
     const heading = block.match(/<h2[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
     if (!heading) continue
@@ -2212,7 +2274,7 @@ function parseBingHtml(html) {
       ?? block.match(/<p[^>]*>([\s\S]*?)<\/p>/i)
     // `<cite>` is a display URL, never a snippet; only use it as a last
     // resort when the row has no prose at all (still better than empty).
-    const cite = block.match(/<cite[^>]*>([\s\S]*?)<\/cite>/i)
+    const cite = snippetMatch ? null : block.match(/<cite[^>]*>([\s\S]*?)<\/cite>/i)
     const item = {
       url: unwrapBingRedirect(absoluteResultUrl(href)),
       title: decodeEntities(titleHtml),
@@ -2237,20 +2299,29 @@ function parseSoHtml(html) {
   // `data-pcurl` is the real target; `href` is an m.so.com/jump redirector that
   // keepSource would reject. Snippets use either the `summary` class on a <p> or
   // a `sumext-line-3` <div>; both shapes are present in the live snapshots.
-  const cardStarts = [...html.matchAll(/<div\b[^>]*\bdata-pcurl=["']([^"']+)["'][^>]*>/gi)]
-  const cardBoundary = /<div\b[^>]*\bclass=["'][^"']*(?:\bg-card\b|\bres-list\b)[^"']*["'][^>]*>/i
-  for (let i = 0; i < cardStarts.length; i++) {
-    const start = cardStarts[i].index
-    const rest = html.slice(start + 1)
-    const nextAt = rest.search(cardBoundary)
-    const end = nextAt >= 0 ? start + 1 + nextAt : Math.min(html.length, start + 20000)
+  // Scanning the boundary from the current card's index avoids copying and
+  // searching the entire suffix of the document once per card.
+  const cardBoundary = /<div\b[^>]*\bclass=["'][^"']*(?:\bg-card\b|\bres-list\b)[^"']*["'][^>]*>/gi
+  let cardPos = html.indexOf('<div')
+  while (cardPos !== -1) {
+    SO_CARD_TAG.lastIndex = cardPos
+    const cardStart = SO_CARD_TAG.exec(html)
+    if (!cardStart) {
+      cardPos = html.indexOf('<div', cardPos + 4)
+      continue
+    }
+    cardPos = html.indexOf('<div', SO_CARD_TAG.lastIndex)
+    const start = cardStart.index
+    cardBoundary.lastIndex = start + 1
+    const next = cardBoundary.exec(html)
+    const end = next !== null ? next.index : Math.min(html.length, start + 20000)
     const block = html.slice(start, end)
     const titleMatch = block.match(/<h3[^>]*class=["'][^"']*\bres-title\b[^"']*["'][^>]*>([\s\S]*?)<\/h3>/i)
     if (!titleMatch) continue
     const snippetMatch = block.match(/<p[^>]*class=["'][^"']*\bsummary\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/i)
       ?? block.match(/<div[^>]*class=["'][^"']*\bsummary\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i)
     const item = {
-      url: absoluteResultUrl(cardStarts[i][1], 'https://m.so.com/'),
+      url: absoluteResultUrl(cardStart[1], 'https://m.so.com/'),
       title: decodeEntities(titleMatch[1]),
       snippet: snippetMatch ? decodeEntities(snippetMatch[1]).slice(0, 300) : '',
     }
@@ -2260,7 +2331,7 @@ function parseSoHtml(html) {
   // sometimes omits the first h3 span; accept any res-list block and look for
   // the title anchor anywhere inside it. `data-mdurl`/`data-url` carry the real
   // target where `href` is a 360 redirector.
-  for (const block of html.split(/<li[^>]*class=["'][^"']*\bres-list\b[^"']*["']\s*[^>]*>/i).slice(1)) {
+  for (const block of splitBlocksAtTags(html, ['li'], SO_LIST_TAG)) {
     const anchor = block.match(/<h3[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
       ?? block.match(/<a\b[^>]*class=["'][^"']*\bres-title\b[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
       ?? block.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
@@ -2653,30 +2724,37 @@ async function attemptSearchInner(chromium, engine, chinese, query, maxResults, 
  */
 const SEARCH_OPERATOR_RE = /"[^"\n]*"|\b(?:site|filetype):[^\s"']+|(?<![A-Za-z0-9_:])-[^\s"']+/gi
 
-/** Extract the operator spans in a query, grouped by kind and in source order. */
-function extractSearchOperators(query) {
+/** One pass over the query: operator spans grouped by kind plus the masked, same-length text. */
+function scanSearchOperators(query) {
   const sites = []
   const filetypes = []
   const phrases = []
   const excluded = []
+  let masked = ''
+  let last = 0
   for (const match of query.matchAll(SEARCH_OPERATOR_RE)) {
     const op = match[0]
     if (op.startsWith('"')) phrases.push(op)
     else if (/^site:/i.test(op)) sites.push(op)
     else if (/^filetype:/i.test(op)) filetypes.push(op)
     else excluded.push(op)
+    masked += query.slice(last, match.index) + ' '.repeat(op.length)
+    last = match.index + op.length
   }
-  return { sites, filetypes, phrases, excluded, all: [...sites, ...filetypes, ...phrases, ...excluded] }
+  return {
+    operators: { sites, filetypes, phrases, excluded, all: [...sites, ...filetypes, ...phrases, ...excluded] },
+    masked: masked + query.slice(last),
+  }
+}
+
+/** Extract the operator spans in a query, grouped by kind and in source order. */
+function extractSearchOperators(query) {
+  return scanSearchOperators(query).operators
 }
 
 /** Blank out operator spans (same length) so ordinary tokenisation cannot split them. */
 function maskSearchOperators(query) {
-  let cleaned = query
-  for (const match of query.matchAll(SEARCH_OPERATOR_RE)) {
-    const start = match.index
-    cleaned = cleaned.slice(0, start) + ' '.repeat(match[0].length) + cleaned.slice(start + match[0].length)
-  }
-  return cleaned
+  return scanSearchOperators(query).masked
 }
 
 /** Whether the query contains Latin script (used to keep mixed queries intact). */
@@ -2691,10 +2769,14 @@ function hasLatin(query) {
  * as whole tokens: `site:host`, `filetype:ext`, `-term`, and a quoted phrase
  * (as one token with its quotes removed for text matching).
  */
+const QUERY_TOKEN_STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'latest', 'news', 'today', 'what', 'how', 'why', 'does', 'is', 'are',
+  'a', 'an', 'of', 'in', 'on', 'to',
+])
+
 function queryTokens(query) {
   const tokens = new Set()
-  const STOP = new Set(['the', 'and', 'for', 'with', 'latest', 'news', 'today', 'what', 'how', 'why', 'does', 'is', 'are', 'a', 'an', 'of', 'in', 'on', 'to', 'how', 'why', 'the'])
-  const operators = extractSearchOperators(query)
+  const { operators, masked: cleaned } = scanSearchOperators(query)
   for (const op of operators.sites) tokens.add(op.toLowerCase())
   for (const op of operators.filetypes) tokens.add(op.toLowerCase())
   for (const op of operators.excluded) tokens.add(op.toLowerCase())
@@ -2702,7 +2784,6 @@ function queryTokens(query) {
     const inner = phrase.slice(1, -1).trim()
     if (inner.length >= 2) tokens.add(inner.toLowerCase())
   }
-  const cleaned = maskSearchOperators(query)
   for (const run of cleaned.match(/\p{Script=Han}+/gu) ?? []) {
     // A one-character Han run is almost always a connector or adverb in a mixed
     // query (`Python 和 Java 区别`), not a topic term. Counting it as evidence let
@@ -2718,9 +2799,9 @@ function queryTokens(query) {
   }
   // Lowercase Latin tokens (including dots, `+`, `#` and hyphens so identifiers such as
   // `node.js` and `DatabaseSync` stay whole) because token matching is case-insensitive.
-  const latinWords = (cleaned.toLowerCase().match(/[a-z0-9][a-z0-9._+#-]*/g) ?? [])
-    .filter(word => word.length >= 2 && !STOP.has(word))
-  for (const word of latinWords) tokens.add(word)
+  for (const word of cleaned.toLowerCase().match(/[a-z0-9][a-z0-9._+#-]*/g) ?? []) {
+    if (word.length >= 2 && !QUERY_TOKEN_STOPWORDS.has(word)) tokens.add(word)
+  }
   return [...tokens]
 }
 
@@ -3092,23 +3173,35 @@ const TRACKING_PARAMS = new Set([
   'from_spm', 'from_sub', 'scm', 'track', 'trk',
 ])
 
-/** Canonical form of a URL, used as the dedupe key in fusion and merge. */
-function canonicalUrl(url) {
-  if (!url) return ''
+/**
+ * Canonical key plus the parsed hostname, so callers that need both (dedupe) parse
+ * the URL once instead of once per helper. `host` is the raw URL hostname, matching
+ * `hostOf`.
+ */
+function canonicalUrlParts(url) {
+  if (!url) return { key: '', host: '' }
   try {
     const parsed = new URL(url)
     let host = parsed.hostname
     if (host.toLowerCase().startsWith('www.')) host = host.slice(4)
     const path = parsed.pathname.replace(/\/+$/, '')
-    const keptParams = [...parsed.searchParams.entries()]
-      .filter(([key]) => !TRACKING_PARAMS.has(key.toLowerCase()))
-      .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
-      .sort()
-    const qs = keptParams.length > 0 ? `?${keptParams.join('&')}` : ''
-    return `${host}${path}${qs}`
+    let qs = ''
+    if (parsed.search) {
+      const keptParams = [...parsed.searchParams.entries()]
+        .filter(([key]) => !TRACKING_PARAMS.has(key.toLowerCase()))
+        .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+        .sort()
+      qs = keptParams.length > 0 ? `?${keptParams.join('&')}` : ''
+    }
+    return { key: `${host}${path}${qs}`, host: parsed.hostname }
   } catch {
-    return url
+    return { key: url, host: '' }
   }
+}
+
+/** Canonical form of a URL, used as the dedupe key in fusion and merge. */
+function canonicalUrl(url) {
+  return canonicalUrlParts(url).key
 }
 
 /**
@@ -3555,8 +3648,7 @@ function bm25Tokens(text) {
  * that merely repeats the topic. Returns a Map of url → score, plus the scores normalised
  * to 0–1 for blending.
  */
-function bm25Scores(entries, query) {
-  const queryTerms = bm25Tokens(query)
+function bm25ScoresWithTerms(entries, queryTerms) {
   const scores = new Map()
   if (queryTerms.length === 0 || entries.length === 0) {
     for (const entry of entries) scores.set(entry.source.url, { raw: 0, normalised: 0 })
@@ -3567,39 +3659,51 @@ function bm25Scores(entries, query) {
   // one (`sqlite`, `DatabaseSync`, `ai`). Weight the latter higher so a result
   // covering them outranks one that matches only the generic part of the query.
   const distinctive = new Set(queryTerms.filter(term => !GENERIC_QUERY_TERMS.has(term) && !/^\d+$/.test(term)))
-  const termWeight = (term) => distinctive.has(term) ? 2.0 : 0.3
+  const termSet = new Set(queryTerms)
+  const weights = new Map()
+  for (const term of queryTerms) weights.set(term, distinctive.has(term) ? 2.0 : 0.3)
   const docs = entries.map(entry => {
     const tokens = bm25Tokens(`${entry.source.title ?? ''} ${entry.source.snippet ?? ''}`)
     const freq = new Map()
-    for (const token of tokens) freq.set(token, (freq.get(token) ?? 0) + 1)
+    // Only query terms are ever looked up below; keeping the full vocabulary map
+    // made each document store every token in its snippet.
+    for (const token of tokens) {
+      if (termSet.has(token)) freq.set(token, (freq.get(token) ?? 0) + 1)
+    }
     return { url: entry.source.url, freq, length: tokens.length }
   })
   const avgLength = docs.reduce((sum, doc) => sum + doc.length, 0) / docs.length || 1
-  // Document frequency per query term, for the IDF component.
+  // Document frequency and IDF per query term, computed once instead of per document.
   const df = new Map()
-  for (const term of new Set(queryTerms)) {
+  for (const term of termSet) {
     let count = 0
     for (const doc of docs) if ((doc.freq.get(term) ?? 0) > 0) count += 1
     df.set(term, count)
   }
   const N = docs.length
+  const idfByTerm = new Map()
+  for (const [term, n] of df) {
+    // Probabilistic IDF, floored at a small positive value so a term common to every
+    // candidate contributes little instead of going negative and penalising matches.
+    idfByTerm.set(term, Math.max(0.05, Math.log(1 + (N - n + 0.5) / (n + 0.5))))
+  }
   for (const doc of docs) {
     let score = 0
     for (const term of queryTerms) {
       const f = doc.freq.get(term) ?? 0
       if (f === 0) continue
-      const n = df.get(term) ?? 0
-      // Probabilistic IDF, floored at a small positive value so a term common to every
-      // candidate contributes little instead of going negative and penalising matches.
-      const idf = Math.max(0.05, Math.log(1 + (N - n + 0.5) / (n + 0.5)))
       const denominator = f + BM25_K1 * (1 - BM25_B + BM25_B * (doc.length / avgLength))
-      score += termWeight(term) * idf * ((f * (BM25_K1 + 1)) / denominator)
+      score += weights.get(term) * idfByTerm.get(term) * ((f * (BM25_K1 + 1)) / denominator)
     }
     scores.set(doc.url, { raw: score, normalised: 0 })
   }
   const max = Math.max(...[...scores.values()].map(entry => entry.raw), 0)
   for (const entry of scores.values()) entry.normalised = max > 0 ? entry.raw / max : 0
   return scores
+}
+
+function bm25Scores(entries, query) {
+  return bm25ScoresWithTerms(entries, bm25Tokens(query))
 }
 
 /**
@@ -3611,7 +3715,9 @@ function bm25Scores(entries, query) {
  * order, which keeps the result deterministic.
  */
 function rerank(entries, query) {
-  const bm25 = bm25Scores(entries, query)
+  // Tokenise the query once for both BM25 and the coverage pedestal.
+  const queryTerms = bm25Tokens(query)
+  const bm25 = bm25ScoresWithTerms(entries, queryTerms)
   const recency = isRecencyQuery(query)
   const now = Date.now()
   // The RRF contribution is normalised against the fused list *median*, not its maximum.
@@ -3627,15 +3733,20 @@ function rerank(entries, query) {
   // distinctive query term is always preferred over one matching only generic
   // tokens, irrespective of engine rank. This is the ranking-side counterpart
   // of the onTopicSource hard gate, which already discards wholly off-topic rows.
-  const distinctiveTerms = new Set(bm25Tokens(query).filter(t => !GENERIC_QUERY_TERMS.has(t) && !/^\d+$/.test(t)))
-  return entries
+  const distinctiveTerms = new Set(queryTerms.filter(t => !GENERIC_QUERY_TERMS.has(t) && !/^\d+$/.test(t)))
+  // hostOf parses a URL; cache it per entry so the sort comparator below does not
+  // re-parse both hosts on every comparison.
+  const hosts = entries.map(entry => hostOf(entry.source))
+  const lowValueFlags = hosts.map(host => LOW_VALUE_HOSTS.test(host))
+  const lowValueByItem = new WeakMap()
+  const ranked = entries
     .map((entry, position) => {
       const text = bm25.get(entry.source.url) ?? { normalised: 0 }
       const docText = foldSeparators(`${entry.source.title ?? ''} ${entry.source.snippet ?? ''}`)
       let covered = 0
       for (const term of distinctiveTerms) if (docText.includes(term)) covered += 1
       const coverage = distinctiveTerms.size > 0 ? covered / distinctiveTerms.size : 1
-      const host = hostOf(entry.source)
+      const host = hosts[position]
       // Where the page sits on the recency axis: 1 is current, 0 is two or more years
       // old, null when it carries no date at all (see freshnessOf).
       const freshness = recency ? freshnessOf(entry.source, now) : null
@@ -3654,14 +3765,14 @@ function rerank(entries, query) {
       // penalised by a flat amount. A flat −0.04 could be cancelled by the +0.25 coverage
       // term — which is exactly what happened on 决策树 算法 原理 and 随机森林 算法, where
       // 百度百科 / CSDN 排行稿 outranked the article that actually explains the topic.
-      const hostFactor = LOW_VALUE_HOSTS.test(host) ? LOW_VALUE_HOST_FACTOR : 1
+      const hostFactor = lowValueFlags[position] ? LOW_VALUE_HOST_FACTOR : 1
       // Freshness is likewise a multiplier, and only for recency queries: an undated page
       // is neutral, a current page keeps its relevance in full, a two-year-old page keeps
       // half. The old additive +0.15 boost on 今天 科技 新闻 let a rank-1 2026 page and a
       // rank-2 page dated 2020 finish 0.05 apart; the dated page is the worse answer, and
       // the gap has to be wider than ordinary text-score noise to keep it out of rank 1.
       const freshnessFactor = freshness === null ? 1 : FRESHNESS_FLOOR + (1 - FRESHNESS_FLOOR) * freshness
-      return {
+      const item = {
         source: entry.source,
         position,
         fused: entry.normalised,
@@ -3670,14 +3781,17 @@ function rerank(entries, query) {
         freshness,
         score: relevance * hostFactor * freshnessFactor,
       }
+      lowValueByItem.set(item, lowValueFlags[position] ? 1 : 0)
+      return item
     })
-    .sort((a, b) => {
+  ranked.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score
-      const lowA = LOW_VALUE_HOSTS.test(hostOf(a.source)) ? 1 : 0
-      const lowB = LOW_VALUE_HOSTS.test(hostOf(b.source)) ? 1 : 0
+      const lowA = lowValueByItem.get(a)
+      const lowB = lowValueByItem.get(b)
       if (lowA !== lowB) return lowA - lowB
       return a.position - b.position
     })
+  return ranked
 }
 
 /**
@@ -3725,10 +3839,13 @@ function selectDiverse(ranked, limit, minDomains = 3, siteConstraint = undefined
   const constrained = siteConstraint && siteConstraint.length > 0
     ? siteConstraint.map(s => s.toLowerCase())
     : undefined
+  // siteOf parses the URL and derives a registrable domain; the greedy loop would
+  // otherwise recompute it for every candidate on every selection step.
+  const sites = ranked.map(item => siteOf(item.source))
   // Prefer explicit site: constrained entries, but do not filter them out: an
   // answer the engine returned off-domain is still kept if the constrained
   // domain has too few candidates to fill the limit.
-  const scores = ranked.map(item => item.score + (constrained && constrained.some(s => siteOf(item.source).endsWith(s)) ? 1 : 0))
+  const scores = ranked.map((item, index) => item.score + (constrained && constrained.some(s => sites[index].endsWith(s)) ? 1 : 0))
   const best = Math.max(...scores)
   const worst = Math.min(...scores)
   const span = best - worst
@@ -3751,7 +3868,7 @@ function selectDiverse(ranked, limit, minDomains = 3, siteConstraint = undefined
     let bestValue = -Infinity
     for (let i = 0; i < ranked.length; i++) {
       if (taken.has(i)) continue
-      const host = siteOf(ranked[i].source)
+      const host = sites[i]
       const hostMatches = constrained && constrained.some(s => host.endsWith(s))
       if (constrained && !hostMatches && relevance[i] < 0.99) continue
       const already = hostUse.get(host) ?? 0
@@ -3770,7 +3887,7 @@ function selectDiverse(ranked, limit, minDomains = 3, siteConstraint = undefined
     }
     if (bestIndex < 0) break
     taken.add(bestIndex)
-    const host = siteOf(ranked[bestIndex].source)
+    const host = sites[bestIndex]
     hostUse.set(host, (hostUse.get(host) ?? 0) + 1)
     selected.push(ranked[bestIndex].source)
   }
@@ -3825,8 +3942,11 @@ function mergeRanked(primary, extra, query, limit) {
  * are distinct articles — only near-equal titles (the shorter covering at least
  * 90% of the longer, plus high 2-gram overlap) can collapse.
  */
-function nearDuplicateTitle(a, b) {
-  const clean = (t) => t
+const TITLE_CJK_RE = /[\u3400-\u9fff]/
+
+/** Normalise a title once so repeated pairwise comparisons do not redo the cleanup. */
+function prepareTitle(title) {
+  const clean = (title ?? '')
     .toLowerCase()
     .replace(/[-–—_|·]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -3834,29 +3954,63 @@ function nearDuplicateTitle(a, b) {
     .replace(/\s+(c\s*sdn\s*博客|google\s*搜索|bing搜索|必应)\s*$/i, '')
     .replace(/\s+-\s*博客园\s*$/i, '')
     .trim()
-  const x = clean(a ?? ''), y = clean(b ?? '')
-  if (!x || !y) return false
-  const shorter = x.length <= y.length ? x : y
-  const longer = x.length > y.length ? x : y
-  if (longer === shorter) return true
+  return {
+    clean,
+    numbers: undefined,
+    hasCjk: undefined,
+    words: undefined,
+    shingles: undefined,
+  }
+}
+
+function titleNumbers(prepared) {
+  if (prepared.numbers === undefined) prepared.numbers = prepared.clean.match(/\d+/g) ?? []
+  return prepared.numbers
+}
+
+function titleHasCjk(prepared) {
+  if (prepared.hasCjk === undefined) prepared.hasCjk = TITLE_CJK_RE.test(prepared.clean)
+  return prepared.hasCjk
+}
+
+function titleWords(prepared) {
+  if (prepared.words === undefined) prepared.words = new Set(prepared.clean.match(/[a-z0-9]+/g) ?? [])
+  return prepared.words
+}
+
+function titleShingles(prepared) {
+  if (prepared.shingles === undefined) {
+    const set = new Set()
+    for (let i = 0; i + 2 <= prepared.clean.length; i++) set.add(prepared.clean.slice(i, i + 2))
+    prepared.shingles = set
+  }
+  return prepared.shingles
+}
+
+/** Compare two prepared titles with the same rules the text-level helper applies. */
+function preparedTitlesNearDuplicate(x, y) {
+  const a = x.clean
+  const b = y.clean
+  if (!a || !b) return false
+  const shorter = a.length <= b.length ? x : y
+  const longer = a.length > b.length ? x : y
+  if (longer.clean === shorter.clean) return true
   // Different numbers in the title (years, versions, part numbers, result indices)
   // mean different pages. Boilerplate counters such as （1） were already stripped,
   // so `Title 0` vs `Title 1` or `Release 1.2` vs `Release 1.3` stay distinct.
-  const numbers = (s) => s.match(/\d+/g) ?? []
-  const nx = numbers(x)
-  const ny = numbers(y)
+  const nx = titleNumbers(x)
+  const ny = titleNumbers(y)
   if (nx.length !== ny.length || nx.some((n, i) => n !== ny[i])) return false
   // Coverage guard: a page titled 决策树 and one titled 决策树算法 (or
   // 决策树算法原理详解) are different pages even though the shorter string is a
   // substring. Only titles of near-equal length can be the same logical article.
-  if (shorter.length < 6) return false
+  if (shorter.clean.length < 6) return false
   // Latin titles are compared by words, not character bigrams: two short generic
   // titles (`Title A` / `Title B`) share most bigrams despite being unrelated, and
   // a word-level comparison only collapses titles that differ by a suffix.
-  if (!/[\u3400-\u9fff]/.test(x + y)) {
-    const words = (s) => new Set(s.match(/[a-z0-9]+/g) ?? [])
-    const wx = words(x)
-    const wy = words(y)
+  if (!titleHasCjk(x) && !titleHasCjk(y)) {
+    const wx = titleWords(x)
+    const wy = titleWords(y)
     let inter = 0
     for (const w of wx) if (wy.has(w)) inter += 1
     const union = wx.size + wy.size - inter
@@ -3866,14 +4020,41 @@ function nearDuplicateTitle(a, b) {
   // truncated suffix) are fine, but a title that is much longer is likely a
   // different article. 90% coverage keeps 「决策树算法原理」vs「决策树算法实现」
   // distinct while folding 「…从入门到实战」vs「…从入门到实战（1）」.
-  if (shorter.length / longer.length < 0.9) return false
+  if (shorter.clean.length / longer.clean.length < 0.9) return false
   // Jaccard over 2-character shingles is a practical similarity metric for CJK.
-  const shingles = (s) => { const set = new Set(); for (let i = 0; i + 2 <= s.length; i++) set.add(s.slice(i, i + 2)); return set }
-  const sx = shingles(shorter), sy = shingles(longer)
+  const sx = titleShingles(shorter)
+  const sy = titleShingles(longer)
   let inter = 0
   for (const s of sx) if (sy.has(s)) inter += 1
   const union = sx.size + sy.size - inter
   return union > 0 && inter / union >= 0.7
+}
+
+function nearDuplicateTitle(a, b) {
+  return preparedTitlesNearDuplicate(prepareTitle(a), prepareTitle(b))
+}
+
+/** Track seen titles per site; returns true when a source's title is a near-duplicate. */
+function createTitleDeduper() {
+  const seenTitlesBySite = new Map()
+  return (source, site = siteOf(source)) => {
+    if (!site) return false
+    const title = source.title ?? ''
+    const titles = seenTitlesBySite.get(site)
+    if (titles === undefined) {
+      // Usually a site appears once: store the raw title and clean it only when a
+      // second title from the same site actually needs comparing.
+      seenTitlesBySite.set(site, [{ title, prepared: undefined }])
+      return false
+    }
+    const prepared = prepareTitle(title)
+    for (const entry of titles) {
+      if (entry.prepared === undefined) entry.prepared = prepareTitle(entry.title)
+      if (preparedTitlesNearDuplicate(entry.prepared, prepared)) return true
+    }
+    titles.push({ title, prepared })
+    return false
+  }
 }
 
 /**
@@ -3885,18 +4066,13 @@ function nearDuplicateTitle(a, b) {
 function dedupeNearDuplicates(sources) {
   const kept = []
   const seenKeys = new Set()
-  const seenTitlesBySite = new Map()
+  const isDuplicateTitle = createTitleDeduper()
   for (const source of sources) {
-    const key = canonicalUrl(source.url)
+    const { key, host } = canonicalUrlParts(source.url)
     if (key && seenKeys.has(key)) continue
-    const site = siteOf(source)
-    const title = source.title ?? ''
     // Two near-duplicate titles from the *same site* are one logical article.
-    const dupTitle = site && seenTitlesBySite.get(site)
-      ?.some((other) => nearDuplicateTitle(other, title))
-    if (dupTitle) continue
+    if (isDuplicateTitle(source, siteOfHost(host))) continue
     if (key) seenKeys.add(key)
-    if (site) seenTitlesBySite.set(site, [...(seenTitlesBySite.get(site) ?? []), title])
     kept.push(source)
   }
   return kept
@@ -3910,17 +4086,8 @@ function dedupeNearDuplicates(sources) {
  * collapsed by `fuseByRrf`.
  */
 function dedupeFusedEntries(entries) {
-  const kept = []
-  const seenTitlesBySite = new Map()
-  for (const entry of entries) {
-    const site = siteOf(entry.source)
-    const title = entry.source.title ?? ''
-    const dupTitle = site && seenTitlesBySite.get(site)?.some((other) => nearDuplicateTitle(other, title))
-    if (dupTitle) continue
-    if (site) seenTitlesBySite.set(site, [...(seenTitlesBySite.get(site) ?? []), title])
-    kept.push(entry)
-  }
-  return kept
+  const isDuplicateTitle = createTitleDeduper()
+  return entries.filter(entry => !isDuplicateTitle(entry.source))
 }
 
 /**
@@ -4022,9 +4189,9 @@ function splitQueryTerms(query) {
     .replace(/\d{1,2}\s*[日号]\s*起?/g, ' ')
   // Operator spans stay whole: splitting `site:example.com` into `site` and
   // `example.com` would turn a domain restriction into two fake search terms.
-  const withoutOperators = maskSearchOperators(cleaned)
+  const { operators, masked: withoutOperators } = scanSearchOperators(cleaned)
   const terms = new Set()
-  for (const op of extractSearchOperators(cleaned).all) {
+  for (const op of operators.all) {
     const carried = op.startsWith('"') ? op.slice(1, -1).trim() : op
     if (carried.length >= 2) terms.add(carried.toLowerCase())
   }
@@ -4511,14 +4678,22 @@ const TWO_LABEL_SUFFIXES = new Set([
   'com.br', 'com.sg', 'com.mx', 'com.ru', 'com.tr', 'com.ua', 'co.za',
 ])
 
+/** The site (registrable domain) for an already-parsed host. */
+function siteOfHost(host) {
+  if (host === '' || /^\d+\.\d+\.\d+\.\d+$/.test(host)) return host
+  const lastDot = host.lastIndexOf('.')
+  if (lastDot <= 0) return host
+  const prevDot = host.lastIndexOf('.', lastDot - 1)
+  if (prevDot === -1) return host
+  const lastTwo = host.slice(prevDot + 1)
+  if (!TWO_LABEL_SUFFIXES.has(lastTwo)) return lastTwo
+  const prevPrevDot = prevDot <= 0 ? -1 : host.lastIndexOf('.', prevDot - 1)
+  return prevPrevDot === -1 ? host : host.slice(prevPrevDot + 1)
+}
+
 /** The site (registrable domain) a source belongs to, or '' when unparsable. */
 function siteOf(source) {
-  const host = hostOf(source)
-  if (host === '' || /^\d+\.\d+\.\d+\.\d+$/.test(host)) return host
-  const parts = host.split('.')
-  if (parts.length <= 2) return host
-  const lastTwo = parts.slice(-2).join('.')
-  return TWO_LABEL_SUFFIXES.has(lastTwo) ? parts.slice(-3).join('.') : lastTwo
+  return siteOfHost(hostOf(source))
 }
 
 // ---------------------------------------------------------------------------
@@ -4634,6 +4809,8 @@ const HTTP_DROP_ELEMENTS = /<(script|style|noscript|iframe|svg|canvas|form|nav|h
 const HTTP_JUNK_WORD = /^(nav|menu|sidebar|footer|header|breadcrumb|comment|copyright|share|social|advert|ads?|banner|popup|modal|cookie|subscribe|newsletter|related|recommend|promo|login|signin)$/i
 /** class/id fragments that mark a block as chrome rather than content. */
 const HTTP_JUNK_BLOCK = /(^|[\s_-])(nav|menu|sidebar|footer|header|breadcrumb|comment|copyright|share|social|advert|ads?|banner|popup|modal|cookie|subscribe|newsletter|related|recommend|promo|login|signin)([\s_-]|$)/i
+/** Superset prefilter for hasJunkClass: includes ':' delimiters used between utility and semantic class names. */
+const HTTP_JUNK_HINT = /(^|[\s:_-])(nav|menu|sidebar|footer|header|breadcrumb|comment|copyright|share|social|advert|ads?|banner|popup|modal|cookie|subscribe|newsletter|related|recommend|promo|login|signin)(?=[\s:_-]|$)/i
 /**
  * Pages that answer 200 with an anti-bot interstitial instead of content. These must be
  * recognised before the result is accepted: 36kr.com returns a 25 KB page whose body is
@@ -4643,7 +4820,7 @@ const HTTP_BLOCKED_PAGE = /(正在进行安全检测|为保障您的访问安全
 
 /** Remove every tag, leaving text. */
 function stripTags(html) {
-  return html.replace(/<[^>]+>/g, '')
+  return html.includes('<') ? html.replace(/<[^>]+>/g, '') : html
 }
 
 /** Named entities worth decoding in prose; anything else is left as written. */
@@ -4668,23 +4845,25 @@ const NAMED_ENTITIES = {
  */
 /** Decode the entities that appear in article prose. */
 function decodeFetchEntities(text) {
-  return String(text ?? '')
+  const value = String(text ?? '')
+  if (!value.includes('&')) return value
+  return value
     .replace(/&#[xX]([0-9a-fA-F]+);/g, (whole, hex) => codePointEntity(hex, 16) ?? whole)
     .replace(/&#(\d+);/g, (whole, dec) => codePointEntity(dec, 10) ?? whole)
     .replace(/&([a-zA-Z][a-zA-Z0-9]{1,31});/g, (whole, name) => NAMED_ENTITIES[name] ?? whole)
 }
 
-function codePointEntity(digits, radix) {
+function codePointEntity(digits, radix, nul = '\ufffd') {
   const code = Number.parseInt(digits, radix)
   if (!Number.isInteger(code) || code < 0 || code > 0x10ffff) return undefined
   if (code >= 0xd800 && code <= 0xdfff) return undefined
-  if (code === 0) return '\ufffd'
+  if (code === 0) return nul
   return String.fromCodePoint(code)
 }
 
 /** Share of a block's text that sits inside anchors; menus and tag lists score high. */
-function anchorShare(inner) {
-  const whole = stripTags(inner).length
+function anchorShare(inner, stripped) {
+  const whole = (stripped === undefined ? stripTags(inner) : stripped).length
   if (whole === 0) return 1
   let linked = 0
   for (const match of inner.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/gi)) linked += stripTags(match[1]).length
@@ -4701,6 +4880,10 @@ const CSS_LAYOUT_PREFIXES = /^(grid|cols|rows|col|row|flex|gap|p|px|py|pt|pb|pl|
 
 /** Whether a class/id string contains a chrome word as a *semantic* token. */
 function hasJunkClass(value) {
+  // Fast reject for the common case: no chrome word appears as a token at all.
+  // A ':' may join utility and semantic tokens, so the hint strips ':' too; it
+  // only has to be a superset of the real check, never a substitute.
+  if (!HTTP_JUNK_HINT.test(value)) return false
   const tokens = String(value ?? '').split(/[\s:]+/).filter(Boolean)
   for (const token of tokens) {
     const segments = token.split(/[_-]+/).filter(Boolean)
@@ -4717,12 +4900,16 @@ function hasJunkClass(value) {
   return false
 }
 
+const ROLE_ATTR_RE = /role\s*=\s*["']([^"']*)["']/i
+const CLASS_ATTR_RE = /class\s*=\s*["']([^"']*)["']/i
+const ID_ATTR_RE = /id\s*=\s*["']([^"']*)["']/i
+
 /** Whether a block's own attributes mark it as page chrome. */
 function isJunkBlock(openTag) {
-  const role = (openTag.match(/role\s*=\s*["']([^"']*)["']/i) ?? [])[1] ?? ''
+  const role = (openTag.match(ROLE_ATTR_RE) ?? [])[1] ?? ''
   if (/^(navigation|banner|complementary|contentinfo|search)$/i.test(role)) return true
-  const cls = (openTag.match(/class\s*=\s*["']([^"']*)["']/i) ?? [])[1] ?? ''
-  const id = (openTag.match(/id\s*=\s*["']([^"']*)["']/i) ?? [])[1] ?? ''
+  const cls = (openTag.match(CLASS_ATTR_RE) ?? [])[1] ?? ''
+  const id = (openTag.match(ID_ATTR_RE) ?? [])[1] ?? ''
   return hasJunkClass(`${cls} ${id}`)
 }
 
@@ -4731,6 +4918,7 @@ function isJunkBlock(openTag) {
  * extended to the element's true end by `stripContainer`.
  */
 const HTML_CONTAINER_TAG_SOURCE = '<(div|aside|nav|section|ul|table|figure|span)\\b([^>]*)>'
+const HTML_CONTAINER_TAG_PATTERN = new RegExp(HTML_CONTAINER_TAG_SOURCE, 'gi')
 
 /**
  * Remove an element from its opening tag to the end of its matching close tag.
@@ -4744,12 +4932,29 @@ const HTML_CONTAINER_TAG_SOURCE = '<(div|aside|nav|section|ul|table|figure|span)
  * or the input unchanged when there is no closing tag (which keeps an unbalanced `<div>`
  * from swallowing the page).
  */
-function stripContainer(source, tag) {
+const containerTokenCache = new Map()
+
+function containerTokenRegex(tag) {
+  let token = containerTokenCache.get(tag)
+  if (token === undefined) {
+    token = new RegExp(`<${tag}\\b[^>]*>|</${tag}\\s*>`, 'gi')
+    containerTokenCache.set(tag, token)
+  }
+  return token
+}
+
+/**
+ * Index just past the matching close tag of the element opening at `startIndex`, or
+ * -1 when the element is never closed. The scan performs the same depth count as the
+ * old suffix slice without copying the rest of the document for every candidate.
+ */
+function containerCloseEnd(source, startIndex, tag) {
+  const token = containerTokenRegex(tag)
+  token.lastIndex = startIndex
   // The scan starts AT the opening tag being removed, so the first token is the element
   // itself: `skipSelf` swallows it whole and leaves depth at 0 for the nested tags that
   // follow. Without this the first closing tag only cancelled the wrapper's own open and
   // the element was never found (every junk container survived).
-  const token = new RegExp(`<${tag}\\b[^>]*>|</${tag}\\s*>`, 'gi')
   let skipSelf = true
   let depth = 0
   for (let match = token.exec(source); match !== null; match = token.exec(source)) {
@@ -4759,13 +4964,20 @@ function stripContainer(source, tag) {
     }
     if (match[0][1] === '/') {
       // A closing tag at depth 0 ends the element being removed.
-      if (depth === 0) return ` ${source.slice(match.index + match[0].length)}`
+      if (depth === 0) return match.index + match[0].length
       depth--
     } else {
       depth++
     }
   }
-  return source
+  return -1
+}
+
+function stripContainer(source, tag) {
+  const end = containerCloseEnd(source, 0, tag)
+  // An element without a closing tag is left alone (keeping an unbalanced `<div>`
+  // from swallowing the page).
+  return end < 0 ? source : ` ${source.slice(end)}`
 }
 
 /**
@@ -4777,18 +4989,20 @@ function stripContainer(source, tag) {
  * with everything inside them, before any block is collected.
  */
 function stripJunkContainers(body) {
-  const pattern = new RegExp(HTML_CONTAINER_TAG_SOURCE, 'gi')
+  const pattern = HTML_CONTAINER_TAG_PATTERN
+  pattern.lastIndex = 0
   let result = ''
   let cursor = 0
   let match
   while ((match = pattern.exec(body)) !== null) {
     const tag = match[1].toLowerCase()
     if (!isJunkBlock(`<${tag} ${match[2]}>`)) continue
-    const tail = stripContainer(body.slice(match.index), tag)
-    if (tail === body.slice(match.index)) continue
+    const closeEnd = containerCloseEnd(body, match.index, tag)
+    if (closeEnd < 0) continue
     // Everything before the junk wrapper is kept; the scan resumes after its closing tag.
     result += body.slice(cursor, match.index)
-    cursor = body.length - tail.length
+    // Old arithmetic: `body.length - (' ' + body.slice(closeEnd)).length === closeEnd - 1`.
+    cursor = closeEnd - 1
     pattern.lastIndex = cursor
   }
   return result + body.slice(cursor)
@@ -4834,17 +5048,19 @@ function extractArticleHttp(html, title) {
     const attrs = match[2]
     const inner = match[3]
     if (isJunkBlock(`<${tag} ${attrs}>`)) continue
-    const text = decodeFetchEntities(stripTags(inner))
+    const stripped = stripTags(inner)
+    const text = decodeFetchEntities(stripped)
       .replace(/\u00a0/g, ' ')
       .replace(/[ \t\u3000]+/g, ' ')
       .replace(/\s*\n\s*/g, ' ')
       .trim()
     if (text.length < 2) continue
     // Short, link-dominated lines are menus and tag lists; headings are kept regardless.
-    if (text.length < 40 && anchorShare(inner) > 0.4 && !/^h[1-6]$/.test(tag)) continue
+    const share = text.length < 40 || tag === 'li' ? anchorShare(inner, stripped) : 0
+    if (text.length < 40 && share > 0.4 && !/^h[1-6]$/.test(tag)) continue
     // A `<li>` that is entirely one anchor and no sentence punctuation is a navigation
     // entry (sidebar, breadcrumb, "related" list) even when it is long.
-    if (tag === 'li' && anchorShare(inner) > 0.85 && !/[.!?。！？]/.test(text)) continue
+    if (tag === 'li' && share > 0.85 && !/[.!?。！？]/.test(text)) continue
     // Duplicate detection on a normalised form: the same sentence often reappears with
     // different whitespace in a mobile copy of the page.
     const key = text.toLowerCase().replace(/\s+/g, ' ')
@@ -4887,12 +5103,17 @@ const CONTAINER_MIN_PAGE_SHARE = 0.5
  * the article, it is one heading — otherwise the whole body is scanned.
  */
 function pickProseContainer(body) {
-  const pageProse = proseScore(body.replace(/<\/?(?:article|main|section)\b[^>]*>/gi, ' '))
+  const containers = [...body.matchAll(PROSE_CONTAINERS)]
+  if (containers.length === 0) return undefined
+  // Only pay for scoring the whole page once a candidate container itself clears the
+  // prose floor: pages without a usable container never need the share check.
+  let pageProse
   let best
-  for (const match of body.matchAll(PROSE_CONTAINERS)) {
+  for (const match of containers) {
     const inner = match[3].replace(CHROME_TAGS, ' ')
     const score = proseScore(inner)
     if (score < CONTAINER_MIN_PROSE) continue
+    if (pageProse === undefined) pageProse = proseScore(body.replace(/<\/?(?:article|main|section)\b[^>]*>/gi, ' '))
     if (pageProse > 0 && score / pageProse < CONTAINER_MIN_PAGE_SHARE) continue
     if (best === undefined || score > best.score) best = { inner, score }
   }
@@ -5732,6 +5953,247 @@ async function runFetch(url, timeoutMs, callerSignal) {
 }
 
 // ---------------------------------------------------------------------------
+// Quality gate and third-engine fallback.
+// ---------------------------------------------------------------------------
+
+const QUALITY_LOW_COVERAGE = 0.2
+const QUALITY_MEDIUM_COVERAGE = 0.5
+const QUALITY_DUPLICATE_MIN_SOURCES = 3
+const QUALITY_DUPLICATE_MIN_UNIQUE_RATIO = 0.5
+const QUALITY_SPAM_DOMAIN_RE = /(^|\.)(?:casino\d*|bet\d+|payday-?loans?|replica(?:s)?|fake|spam|porn|xxx|adult|sex)\.(?:com|net|org|top|xyz|club|site|online|info|biz)$/i
+
+function qualitySourceText(source) {
+  let decodedUrl = ''
+  try {
+    decodedUrl = decodeURIComponent(String(source?.url ?? ''))
+  } catch {
+    decodedUrl = String(source?.url ?? '')
+  }
+  return `${String(source?.title ?? '')} ${String(source?.snippet ?? '')} ${String(source?.url ?? '')} ${decodedUrl}`
+    .normalize('NFKC')
+    .toLowerCase()
+}
+
+/**
+ * Conservative result-quality gate ported from dsh-free-search.
+ *
+ * Unlike the stricter on-topic filter used during ranking, this gate only flags an
+ * answer when it is empty, covers less than 20% of the query's topic terms, is mostly
+ * duplicate URLs, or consists entirely of obvious spam hosts. That makes it safe to use
+ * as the trigger for an extra fallback engine without rejecting ordinary short answers.
+ */
+function assessResultQuality(query, sources) {
+  const list = Array.isArray(sources) ? sources.filter(source => source && typeof source === 'object') : []
+  const terms = topicTokens(queryTokens(query)).filter(term => term.length >= 2)
+  if (list.length === 0) {
+    return {
+      level: 'low',
+      score: 0,
+      reasons: ['empty'],
+      lowConfidence: true,
+      coverage: 0,
+      matchedTerms: 0,
+      totalTerms: terms.length,
+      uniqueUrls: 0,
+      sourceCount: 0,
+    }
+  }
+
+  const texts = list.map(qualitySourceText)
+  let matchedTerms = 0
+  if (terms.length > 0) {
+    // foldSeparators is quadratic if recomputed for every term × every source; fold
+    // each source once and reuse the normalised text for the whole term loop.
+    const foldedTexts = texts.map(foldSeparators)
+    for (const term of terms) {
+      const needle = foldSeparators(term.toLowerCase())
+      if (foldedTexts.some(text => text.includes(needle))) matchedTerms += 1
+    }
+  }
+  const coverage = terms.length > 0 ? matchedTerms / terms.length : 1
+
+  const uniqueKeys = new Set()
+  let uniqueUrls = 0
+  let spamCount = 0
+  for (const source of list) {
+    const rawUrl = String(source?.url ?? '')
+    const key = canonicalUrl(rawUrl) || rawUrl
+    if (key && !uniqueKeys.has(key)) {
+      uniqueKeys.add(key)
+      uniqueUrls += 1
+    }
+    try {
+      const host = new URL(rawUrl).hostname.toLowerCase()
+      if (QUALITY_SPAM_DOMAIN_RE.test(host)) spamCount += 1
+    } catch {
+      // An invalid URL is handled by keepSource/validate later; it is not spam by itself.
+    }
+  }
+
+  const lowReasons = []
+  if (terms.length > 0 && coverage < QUALITY_LOW_COVERAGE) lowReasons.push('low-relevance')
+  if (list.length >= QUALITY_DUPLICATE_MIN_SOURCES
+    && uniqueUrls / list.length < QUALITY_DUPLICATE_MIN_UNIQUE_RATIO) lowReasons.push('duplicate')
+  if (spamCount === list.length) lowReasons.push('spam')
+
+  const reasons = [...lowReasons]
+  const lowConfidence = lowReasons.length > 0
+  let level = 'high'
+  if (lowConfidence) level = 'low'
+  else if (terms.length > 0 && coverage < QUALITY_MEDIUM_COVERAGE) {
+    level = 'medium'
+    reasons.push('moderate-relevance')
+  } else if (list.length === 1) {
+    level = 'medium'
+    reasons.push('single-source')
+  }
+
+  return {
+    level,
+    score: Math.round(Math.max(0, Math.min(1, coverage)) * 100) / 100,
+    reasons,
+    lowConfidence,
+    coverage: Math.round(Math.max(0, Math.min(1, coverage)) * 100) / 100,
+    matchedTerms,
+    totalTerms: terms.length,
+    uniqueUrls,
+    sourceCount: list.length,
+  }
+}
+
+/** Whether a third-party relay URL is unusable from this host. */
+function isRelayResultUrl(url) {
+  try {
+    const parsed = new URL(url)
+    const host = parsed.hostname.toLowerCase()
+    const path = parsed.pathname.toLowerCase()
+    if ((host === 'google.com' || host === 'www.google.com') && (path === '/url' || path.startsWith('/goto'))) {
+      return true
+    }
+    if ((host === 'duckduckgo.com' || host === 'www.duckduckgo.com') && path.startsWith('/l/')) return true
+    return false
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Query the anonymous AnySearch endpoint over HTTP.
+ *
+ * Only direct http(s) results are kept: AnySearch sometimes wraps a result in a
+ * Google `/goto` relay, which this host cannot open and no citation should point at.
+ */
+async function searchAnySearch(query, maxResults, deadline, signal) {
+  if (!anysearchFallbackEnabled) throw makeError('AnySearch fallback is disabled', 'WEB_SEARCH_FAILED')
+  if ((engineBlockedUntil.get('anysearch') ?? 0) > Date.now()) {
+    throw makeError('AnySearch is cooling down after a rate limit', 'WEB_SEARCH_BLOCKED')
+  }
+  const remaining = Math.min(deadline - Date.now(), ANYSEARCH_TIMEOUT_MS)
+  if (remaining <= 0) throw makeError('AnySearch deadline exceeded', 'WEB_SEARCH_TIMEOUT')
+
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort(makeError('WEB_SEARCH_TIMEOUT: AnySearch request timed out', 'WEB_SEARCH_TIMEOUT'))
+  }, remaining)
+  const onAbort = () => controller.abort(reasonOf(signal))
+  if (signal?.aborted) onAbort()
+  signal?.addEventListener('abort', onAbort, { once: true })
+
+  try {
+    const response = await fetch(ANYSEARCH_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': USER_AGENT,
+      },
+      body: JSON.stringify({
+        query,
+        max_results: Math.max(1, Math.min(maxResults, 20)),
+      }),
+      signal: controller.signal,
+    })
+    if (response.status === 429) {
+      engineBlockedUntil.set('anysearch', Date.now() + ANYSEARCH_COOLDOWN_MS)
+      throw makeError('AnySearch rate-limited this host', 'WEB_SEARCH_BLOCKED')
+    }
+    if (!response.ok) {
+      throw makeError(`AnySearch answered HTTP ${response.status}`, 'WEB_SEARCH_FAILED')
+    }
+    const data = await response.json()
+    if (data?.code !== 0) {
+      throw makeError(`AnySearch returned code ${data?.code ?? 'unknown'}`, 'WEB_SEARCH_FAILED')
+    }
+    const rows = Array.isArray(data?.data?.results) ? data.data.results : []
+    const sources = []
+    const seen = new Set()
+    const askedSite = siteHost(query)
+    for (const row of rows) {
+      if (!row || typeof row.url !== 'string') continue
+      const rawUrl = absoluteResultUrl(row.url, ANYSEARCH_URL)
+      if (!rawUrl) continue
+      const title = decodeEntities(String(row.title ?? '')).trim()
+      const snippet = decodeEntities(String(row.snippet ?? row.content ?? '')).trim().slice(0, 400)
+      const item = { url: rawUrl, title, snippet }
+      if (!keepSource(item) || isRelayResultUrl(item.url)) continue
+      if (askedSite !== undefined && !sourceMatchesSiteConstraint(item, askedSite)) continue
+      if (seen.has(item.url)) continue
+      seen.add(item.url)
+      sources.push(item)
+    }
+    return { sources: sources.slice(0, maxResults) }
+  } catch (error) {
+    if (signal?.aborted) throw reasonOf(signal)
+    if (timedOut) throw makeError('WEB_SEARCH_TIMEOUT: AnySearch request timed out', 'WEB_SEARCH_TIMEOUT')
+    if (error?.code) throw error
+    throw makeError(`WEB_SEARCH_FAILED: AnySearch request failed (${error.message})`, 'WEB_SEARCH_FAILED')
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
+  }
+}
+
+/** Run the quality-gated fallback; any failure leaves the existing answer untouched. */
+async function tryAnySearch(query, maxResults, deadline, signal) {
+  if (!anysearchFallbackEnabled) return null
+  if ((engineBlockedUntil.get('anysearch') ?? 0) > Date.now()) return null
+  if (deadline - Date.now() < MIN_FALLBACK_REMAINING_MS) return null
+  try {
+    const result = await searchAnySearch(query, maxResults, deadline, signal)
+    return result.sources.length > 0 ? result : null
+  } catch (error) {
+    if (signal?.aborted) throw reasonOf(signal)
+    return null
+  }
+}
+
+/**
+ * Pick the better of the current answer and an AnySearch candidate.
+ *
+ * A candidate replaces the current list when it removes a low-quality flag or improves
+ * topic coverage by a clear margin. When the current answer is merely thin and both look
+ * usable, the two lists are fused so existing good rows are not thrown away.
+ */
+function chooseQualityFallback(query, current, candidate, limit) {
+  if (candidate.length === 0) return { sources: current, used: false }
+  if (current.length === 0) return { sources: candidate.slice(0, limit), used: true }
+  const before = assessResultQuality(query, current)
+  const after = assessResultQuality(query, candidate)
+  if ((before.lowConfidence && !after.lowConfidence)
+    || after.score > before.score + ANYSEARCH_QUALITY_MARGIN) {
+    return { sources: candidate.slice(0, limit), used: true }
+  }
+  if (!after.lowConfidence && after.score >= before.score && before.level !== 'high'
+    && current.length < SUPPLEMENT_BELOW_RESULTS) {
+    const merged = mergeRanked(candidate, current, query, limit)
+    if (merged.length > current.length) return { sources: merged, used: true }
+  }
+  return { sources: current, used: false }
+}
+
+// ---------------------------------------------------------------------------
 // Provider entry point.
 // ---------------------------------------------------------------------------
 
@@ -5822,6 +6284,7 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
       let result = rebuilt?.result
       let usedEngine = rebuilt?.engine
       let primaryError = rebuilt?.error
+      let anysearchUsed = false
 
       if (result === undefined || result.sources.length === 0) {
         // One combined request: either the only sensible shape, or the last resort.
@@ -5849,6 +6312,18 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
           usedEngine = fallbackEngine
         } catch (error) {
           if (signal.aborted) throw reasonOf(signal)
+        }
+      }
+
+      // Both local engines produced nothing: give the quality-gated relay one chance
+      // before reporting failure. This preserves the old failure when AnySearch is
+      // disabled, cooling down, or has no usable result of its own.
+      if ((result === undefined || result.sources.length === 0) && anysearchFallbackEnabled) {
+        const fallback = await tryAnySearch(query, maxResults, deadline, signal)
+        if (fallback !== null && !assessResultQuality(query, fallback.sources).lowConfidence) {
+          result = fallback
+          usedEngine = 'anysearch'
+          anysearchUsed = true
         }
       }
 
@@ -6051,6 +6526,29 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
             degradedFallback = true
           }
         }
+        // The local engines could not rescue a low-quality answer (or the answer has
+        // enough duplicate/spam rows to fail the conservative quality gate). Try the
+        // anonymous AnySearch relay once, and only adopt it when it is measurably
+        // better than the list in hand.
+        if (degradedRewrite === undefined && !anysearchUsed) {
+          const quality = assessResultQuality(query, result.sources)
+          if (degradedReason !== undefined || quality.lowConfidence) {
+            const fallback = await tryAnySearch(query, maxResults, deadline, signal)
+            if (fallback !== null) {
+              const choice = chooseQualityFallback(query, result.sources, fallback.sources, maxResults)
+              if (choice.used) {
+                result = { ...result, sources: choice.sources, truncated: false }
+                delete result.rebuiltFrom
+                usedEngine = 'anysearch'
+                anysearchUsed = true
+                supplemented = false
+                degradedFallback = false
+                degradedReason = answerIsDegraded(result.sources, topicTerms)
+                  ?? (chinese ? undefined : englishAnswerIsDegraded(query, result.sources))
+              }
+            }
+          }
+        }
       }
 
       // A year-bearing query can still answer the year itself: `2026 最新 AI 模型`
@@ -6088,7 +6586,7 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
         const tried = usedEngine === undefined ? primary : `${primary} and ${usedEngine}`
         throw makeError(`WEB_SEARCH_FAILED: no usable results from ${tried}${primaryError ? ` (${primaryError.message})` : ''}`, 'WEB_SEARCH_FAILED')
       }
-      const engineName = usedEngine === 'so' ? '360 搜索' : 'Bing'
+      const engineName = usedEngine === 'so' ? '360 搜索' : usedEngine === 'anysearch' ? 'AnySearch' : 'Bing'
       // When the query carried a `site:` constraint and the engine ignored it, the
       // answer is a plain query result; say so instead of presenting it as site-bound.
       const askedSite = siteHost(query)
@@ -6110,10 +6608,11 @@ async function runSearch(rawQuery, maxResults, timeoutMs, callerSignal) {
       // original wording next to the rewritten query the engine actually received.
       const shownQuery = appliedAliases.length > 0 ? rawQuery : query
       const aliasNote = appliedAliases.length > 0 ? `（已按别名改写为「${query}」）` : ''
+      const anySearchNote = anysearchUsed ? '（本地引擎结果质量偏低，已用 AnySearch 补充）' : ''
       return {
         sources: result.sources,
         truncated: result.truncated,
-        content: `本地搜索（HTTP）通过 ${engineName} 搜索「${shownQuery}」${aliasNote}${usedEngine !== preferred ? "（已切换到备选引擎）" : ""}${supplemented ? `（因结果偏少，已用另一引擎补充，共 ${result.sources.length} 条）` : ""}${result.rebuiltFrom ? `（引擎把该查询降级成单字，已按词分别搜索并合并：${result.rebuiltFrom.join(" / ")}）` : ""}${degradedRewrite ? `（引擎未命中该问法，已改写为「${degradedRewrite}」重试）` : ""}${degraded ? (chinese ? LOW_CONFIDENCE_NOTICE : "（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）") : ""}${unsure ? LOW_CONFIDENCE_NOTICE : ""}${siteMissed ? `（搜索引擎忽略了 site:${askedSite} 约束，未返回该站点结果，以下为普通查询结果）` : ""}。`,
+        content: `本地搜索（HTTP）通过 ${engineName} 搜索「${shownQuery}」${aliasNote}${usedEngine !== preferred && !anysearchUsed ? "（已切换到备选引擎）" : ""}${anySearchNote}${supplemented ? `（因结果偏少，已用另一引擎补充，共 ${result.sources.length} 条）` : ""}${result.rebuiltFrom ? `（引擎把该查询降级成单字，已按词分别搜索并合并：${result.rebuiltFrom.join(" / ")}）` : ""}${degradedRewrite ? `（引擎未命中该问法，已改写为「${degradedRewrite}」重试）` : ""}${degraded ? (chinese ? LOW_CONFIDENCE_NOTICE : "（引擎未真正命中该查询的具体词，结果偏向该查询的通用词，准确性存疑）") : ""}${unsure ? LOW_CONFIDENCE_NOTICE : ""}${siteMissed ? `（搜索引擎忽略了 site:${askedSite} 约束，未返回该站点结果，以下为普通查询结果）` : ""}。`,
       }
     } finally {
       clearTimeout(timer)
@@ -6240,6 +6739,9 @@ export function apply(ctx, config = {}) {
   fetchTimeoutMs = clampNumber(config.fetchTimeoutMs, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS, DEFAULT_FETCH_TIMEOUT_MS, true)
   maxConcurrency = clampNumber(config.maxConcurrency, 1, 16, DEFAULT_MAX_CONCURRENCY, true)
   idleMs = clampNumber(config.idleMs, 0, MAX_IDLE_MS, DEFAULT_IDLE_MS, true)
+  anysearchFallbackEnabled = config.anysearchFallback === undefined
+    ? true
+    : Boolean(config.anysearchFallback)
   // ── 浏览器引擎 ──
   const requestedEngine = typeof config.browserEngine === 'string' ? config.browserEngine.toLowerCase() : ''
   const nextEngine = VALID_ENGINES.has(requestedEngine) ? requestedEngine : 'lightpanda'
@@ -6388,6 +6890,7 @@ export {
   MAX_REDIRECTS, MAX_URL_LENGTH, MAX_ARTICLE_BYTES, BROWSER_MIN_BUDGET_MS, BROWSER_TAIL_RESERVE_MS,
   searchTermLists, runTermSearch, attemptSearchHttp, fetchEnginePage, runSearch, runFetch,
   attemptSearchAny, acquireSlot, releaseSlot, engineBlockedUntil, engineProbing,
+  assessResultQuality, searchAnySearch, chooseQualityFallback, isRelayResultUrl,
   soSearchUrl, fetchSoPageUnshared, soEndpointOrder, soEndpoints, resetSoEndpoints, SO_DESKTOP_URL,
   isSoCaptchaRedirect, soHealth, resetSoHealth, resetSoPacing, soBudgetAvailable, noteSoOutcome,
   soProbeCooldownMs, SO_REQUEST_GAP_MS, SO_HEALTH_MAX_REQUESTS, SO_PAGING_ENABLED, SO_PAGES,
